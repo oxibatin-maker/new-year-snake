@@ -345,7 +345,6 @@ body {
    <button class="main-btn" id="start">Начать игру</button></div></div>
  </div>
  <div class="controls" aria-label="Управление"><button class="ctrl up" data-dir="up">▲</button><button class="ctrl left" data-dir="left">◀</button><button class="ctrl down" data-dir="down">▼</button><button class="ctrl right" data-dir="right">▶</button></div>
- <div class="bottom"><button class="small-btn" id="pause">Ⅱ Пауза</button><button class="small-btn" id="restart">↻ Заново</button></div>
  <div class="hint">Банка +10 · Электронное устройство +20 · Сигарета −10 · исчезает через 5 секунд</div>
  <section class="leaderboard"><div class="section-head"><b>РЕЙТИНГ · ВСЁ ВРЕМЯ</b><span>ТОП-10</span></div><p id="leaderboardStatus">Загружаем общий рейтинг…</p><div id="leaderboardRows"><div class="leader-row"><span>—</span><b>Загрузка…</b><span>—</span></div></div></section>
 </section>
@@ -398,7 +397,7 @@ const $=id=>document.getElementById(id);
 const itemImages={liquid:new Image(),vape:new Image(),cig:new Image()};
 itemImages.liquid.src='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAFAAAABgCAYAAACKa/UAAAABT0lEQVR42u3csWrCUBSHcSOlIFroVBQEN8Whr+Hi6NgX6SP0dRxc+godHWzdBEFxKthScEn3O+iQxHslv283eD7+53BuSNJoAEB9yWL/gd3iOS/y+950GbWGpgwRSCCBBIJAAgkkEAQS6Cxc8dk3tbOxBBJIIIEEgkACCSQQBBLoLBzyc1jlMQvsPI0zCdTCBIJAAgkkEOXvgbH3vNh7ogRqYQLrNQPzv93Zmfd7/E664PbD43khrV4mgVqYwNpwV/YFt7OXpAsevS8kUAsTiMpm4CW6r6dKr79/u5dALUwgCCSQQAKR4B547T1NAgkkECnNwJCi9+e+JlMJ1MIEgkACCSQQN7gHxt7jJJBAAmuN5wNDIZ4P1MIE2gNLZLtZRy2wPxhKoBYmEKXNwHBPurV35cI91btyWphAM7AIl2bI58fcd2NAIIEAAABASvwDs3g4ooiY5SYAAAAASUVORK5CYII=';itemImages.vape.src='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAFAAAABgCAYAAACKa/UAAAABQklEQVR42u3bP0rDUBzA8aRkyNIinbo5uRd08QDew1XwACI4CdIDFLr2Hh7ApQV3J7dMInXJVud2SIbw8vLn892KrW0+/F55D9IkkaTxlsb+AMXHy7HJ6xe3r1GvYWKGAAIECFAAAQIEKIAAnYUDn327djY2gQABAgQogAABAhRAgM7C5/39fB9jXuB0fpmaQEsYoAACBAhQ4feBsfd9be8LTSBAgL0uC/0GV3cPUS/w631jAi1hgAq2D6y712X5uD95vMuLoBd0Uy5OHn+uryuf3/ReGhNoCQMECFAAAQIEKIAAe1fW9huen1Xvnw+N/t/2bWYCLWGA6s13YF1P+W/l31flhQm0hAUQIECAAggQIECAGtRZuGtnXRMIEOCgC/47ka7dI+13IpYwQAEECBCg2tkHdi37QEsYoCRJkjT6/gFzwDF+692AxAAAAABJRU5ErkJggg==';itemImages.cig.src='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAFAAAABgCAYAAACKa/UAAAAAn0lEQVR42u3ZIQ6DMBSA4bJTYKc5AJfgBtxgZ9tFMDjcSDM3BWIH2PQmSF4whXyfa9KaP+0zTQkAAAAAAAAAAAAA4Dyq6IH62nzOHOSVp1CTizu0j4ACFjYD11sbmnHjsj0y+uH9s34M96ICPPMc2t+0XeUGesICCoiAAgooIAIKKKCAAiKggAflT+SPPxFPWEAAAAAAAAAAAAAAAA7qC4m9FC5uWg+kAAAAAElFTkSuQmCC';
 const bestStorageKey='winterSnakeBest_'+playerIdentity.id;
-let snake,dir,next,food,score,best=Number(localStorage.getItem(bestStorageKey)||0),running=false,paused=false,loop=null,gifts=0,liquids=0,vapes=0,cigs=0;
+let snake,dir,next,food,score,best=Number(localStorage.getItem(bestStorageKey)||0),running=false,loop=null,gifts=0,liquids=0,vapes=0,cigs=0;
 $('best').textContent=best;
 function rand(){return Math.floor(Math.random()*N)}
 let cigaretteTimeLeft=0;
@@ -426,7 +425,7 @@ function draw(){
  });
 }
 function tick(){
- if(!running||paused)return;dir=next;
+ if(!running)return;dir=next;
  const h={x:snake[0].x+dir.x,y:snake[0].y+dir.y};
  if(h.x<0||h.y<0||h.x>=N||h.y>=N||snake.some(p=>p.x===h.x&&p.y===h.y)){gameOver();return}
  snake.unshift(h);
@@ -441,7 +440,7 @@ function tick(){
  updateStats();draw()
 }
 function setDir(d){const v={up:{x:0,y:-1},down:{x:0,y:1},left:{x:-1,y:0},right:{x:1,y:0}}[d];if(v&&!(v.x===-dir.x&&v.y===-dir.y))next=v}
-function start(){reset();running=true;paused=false;$('gameResult').hidden=true;$('overlay').classList.remove('game-over');$('overlay').classList.add('hidden');$('pause').textContent='Ⅱ Пауза';clearInterval(loop);loop=setInterval(tick,150)}
+function start(){reset();running=true;$('gameResult').hidden=true;$('overlay').classList.remove('game-over');$('overlay').classList.add('hidden');$('start').textContent='Начать игру';clearInterval(loop);loop=setInterval(tick,150)}
 function gameOver(){
  running=false;clearInterval(loop);
  const key='winterSnakePlayerRecord_'+playerIdentity.id;
@@ -464,19 +463,17 @@ function gameOver(){
   if(result.ok){$('saveStatus').classList.remove('local-only');loadLeaderboard()}
  });
 }
-function pause(){if(!running)return;paused=!paused;$('pause').textContent=paused?'▶ Продолжить':'Ⅱ Пауза';if(paused){$('gameResult').hidden=true;$('overlay').classList.remove('game-over');$('modalEmoji').textContent='🧶';$('modalTitle').textContent='Пауза';$('modalText').textContent='Готов продолжить?';$('start').textContent='Продолжить';$('overlay').classList.remove('hidden')}else $('overlay').classList.add('hidden')}
 document.querySelectorAll('[data-go]').forEach(btn=>btn.addEventListener('click',()=>{document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));$(btn.dataset.go).classList.add('active');if(btn.dataset.go==='gamePage'){reset();$('gameResult').hidden=true;$('overlay').classList.remove('game-over');$('overlay').classList.remove('hidden');$('modalEmoji').textContent='🧶';$('modalTitle').textContent='Готов играть?';$('modalText').textContent='Собирай банки и устройства, избегай табачных сигарет.';$('start').textContent='Начать игру'}}));
-$('start').onclick=()=>{if(running&&paused){paused=false;$('overlay').classList.add('hidden');$('pause').textContent='Ⅱ Пауза'}else start()};
-$('pause').onclick=pause;$('restart').onclick=start;
+$('start').onclick=start;
 document.querySelectorAll('[data-dir]').forEach(b=>b.onclick=()=>setDir(b.dataset.dir));
-document.addEventListener('keydown',e=>{const m={ArrowUp:'up',w:'up',ArrowDown:'down',s:'down',ArrowLeft:'left',a:'left',ArrowRight:'right',d:'right'};if(m[e.key]){e.preventDefault();setDir(m[e.key])}if(e.key===' '){e.preventDefault();pause()}});
+document.addEventListener('keydown',e=>{const m={ArrowUp:'up',w:'up',ArrowDown:'down',s:'down',ArrowLeft:'left',a:'left',ArrowRight:'right',d:'right'};if(m[e.key]){e.preventDefault();setDir(m[e.key])}});
 let sx=0,sy=0;canvas.addEventListener('touchstart',e=>{sx=e.changedTouches[0].clientX;sy=e.changedTouches[0].clientY},{passive:true});
 canvas.addEventListener('touchend',e=>{let dx=e.changedTouches[0].clientX-sx,dy=e.changedTouches[0].clientY-sy;if(Math.max(Math.abs(dx),Math.abs(dy))>18)setDir(Math.abs(dx)>Math.abs(dy)?(dx>0?'right':'left'):(dy>0?'down':'up'))},{passive:true});
 reset();
 loadLeaderboard();
 
 setInterval(()=>{
- if(running&&!paused&&food&&food.type==='cig'){
+ if(running&&food&&food.type==='cig'){
   cigaretteTimeLeft-=100;
   if(cigaretteTimeLeft<=0){placeFood(false);draw()}
  }
