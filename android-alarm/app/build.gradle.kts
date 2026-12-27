@@ -6,6 +6,7 @@ plugins {
 dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
 }
+
 android {
     namespace = "ru.smokingshop.alarm"
     compileSdk = 35
@@ -15,5 +16,12 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1-test"
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = "17"
     }
 }
