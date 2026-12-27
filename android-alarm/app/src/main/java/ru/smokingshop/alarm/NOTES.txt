@@ -1,0 +1,1 @@
+Build configuration note: AndroidX Core is declared in the app Gradle dependencies.
