@@ -10,99 +10,73 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.text.InputType
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.ActivityCompat
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 class MainActivity : ComponentActivity() {
-    private val soundPicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == RESULT_OK) {
-            val pickedUri = result.data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
-            getSharedPreferences("alarm_settings", MODE_PRIVATE).edit()
-                .putString("ringtone_uri", pickedUri?.toString())
-                .apply()
-            Toast.makeText(this, "Мелодия тревоги сохранена", Toast.LENGTH_SHORT).show()
-        }
+    private lateinit var status:TextView
+    private lateinit var email:EditText
+    private lateinit var password:EditText
+    private val soundPicker=registerForActivityResult(ActivityResultContracts.StartActivityForResult()){r->
+        if(r.resultCode==RESULT_OK){val u=r.data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI);getSharedPreferences("alarm_settings",0).edit().putString("ringtone_uri",u?.toString()).apply();Toast.makeText(this,"Мелодия сохранена",0).show()}
     }
-
-    override fun onCreate(savedInstanceState: Bundle?) {
+    override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
-        val layout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(48, 72, 48, 48)
-        }
-        layout.addView(TextView(this).apply {
-            text = "Smoking Shop\\nГромкая тревога"
-            textSize = 26f
-        })
-        layout.addView(TextView(this).apply {
-            text = "\\nТестовая версия. Нажми кнопку — через 10 секунд включится сигнал. Экран можно заблокировать."
-            textSize = 17f
-        })
-        layout.addView(Button(this).apply {
-            text = "Выбрать мелодию тревоги"
-            setOnClickListener { chooseRingtone() }
-        })
-        layout.addView(Button(this).apply {
-            text = "Проверить тревогу через 10 секунд"
-            setOnClickListener { scheduleTest() }
-        })
-        layout.addView(Button(this).apply {
-            text = "Остановить тревогу"
-            setOnClickListener { stopAlarm() }
-        })
-        layout.addView(TextView(this).apply {
-            text = "\\nДля надёжной работы разреши уведомления и точные будильники. Позже отдельно настроим исключение из энергосбережения Samsung."
-            textSize = 14f
-        })
-        setContentView(layout)
-        requestNeededPermissions()
+        val l=LinearLayout(this).apply{orientation=1;setPadding(40,48,40,40)}
+        l.addView(TextView(this).apply{text="Smoking Shop\nКонтроль открытия";textSize=25f})
+        status=TextView(this).apply{text="Войди в аккаунт администратора, чтобы загрузить смены.";textSize=16f;setPadding(0,20,0,20)};l.addView(status)
+        email=EditText(this).apply{hint="Почта администратора";inputType=InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS;setSingleLine(true)}
+        password=EditText(this).apply{hint="Пароль";inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD;setSingleLine(true)}
+        l.addView(email);l.addView(password)
+        val p=getSharedPreferences("alarm_settings",0);email.setText(p.getString("user_email",""))
+        l.addView(Button(this).apply{text="Войти и подключить контроль";setOnClickListener{signIn()}})
+        l.addView(Button(this).apply{text="Обновить расписание";setOnClickListener{loadSchedule()}})
+        l.addView(Button(this).apply{text="Выбрать мелодию тревоги";setOnClickListener{chooseRingtone()}})
+        l.addView(Button(this).apply{text="Тест тревоги через 10 секунд";setOnClickListener{scheduleTest()}})
+        l.addView(Button(this).apply{text="Остановить тревогу";setOnClickListener{stopService(Intent(this@MainActivity,AlarmService::class.java))}})
+        l.addView(TextView(this).apply{text="\nКонтрольное время — через 20 минут после открытия. Разреши приложению работать без ограничений батареи Samsung.";textSize=14f})
+        setContentView(l);requestPermissionsIfNeeded()
+        if(p.getString("access_token",null)!=null)status.text="Аккаунт сохранён: ${p.getString("user_email","")}. Нажми «Обновить расписание»."
     }
-
-    private fun chooseRingtone() {
-        val prefs = getSharedPreferences("alarm_settings", MODE_PRIVATE)
-        val existing = prefs.getString("ringtone_uri", null)?.let(Uri::parse)
-        val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
-            putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
-            putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Мелодия тревоги")
-            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
-            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
-            putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, existing)
-        }
-        soundPicker.launch(intent)
+    private fun signIn(){
+        val e=email.text.toString().trim();val pw=password.text.toString()
+        if(e.isBlank()||pw.isBlank()){Toast.makeText(this,"Введи почту и пароль",1).show();return}
+        status.text="Подключаюсь к серверу…"
+        Thread{try{SupabaseApi.login(this,e,pw);runOnUiThread{password.text.clear();loadSchedule()}}catch(x:Exception){runOnUiThread{status.text="Не удалось войти: ${x.message}"}}}.start()
     }
-
-    private fun requestNeededPermissions() {
-        if (Build.VERSION.SDK_INT >= 33) {
-            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 10)
-        }
-        if (Build.VERSION.SDK_INT >= 31) {
-            val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
-            if (!am.canScheduleExactAlarms()) {
-                startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:$packageName")))
+    private fun loadSchedule(){
+        status.text="Загружаю расписание…"
+        Thread{try{
+            val shifts=SupabaseApi.loadShifts(this);val now=System.currentTimeMillis();var count=0
+            for(s in shifts){val t=SupabaseApi.alarmTimeMillis(s);if(t<now-60000L)continue
+                val i=Intent(this,ShiftAlarmReceiver::class.java).apply{putExtra("shift_id",s.id);putExtra("store_name",s.store);putExtra("employee_name",s.employee)}
+                val pi=PendingIntent.getBroadcast(this,s.id.hashCode(),i,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                val am=getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                if(Build.VERSION.SDK_INT>=31&&!am.canScheduleExactAlarms())throw IllegalStateException("Разреши точные будильники")
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,maxOf(t,now+5000L),pi);count++
             }
-        }
+            val next=shifts.minByOrNull{SupabaseApi.alarmTimeMillis(it)}
+            val detail=next?.let{val d=Instant.ofEpochMilli(SupabaseApi.alarmTimeMillis(it)).atZone(ZoneId.of("Europe/Moscow")).format(DateTimeFormatter.ofPattern("dd.MM HH:mm")); "\nБлижайшая: ${it.store}, ${it.employee} — $d"}?:"\nБудущих смен в базе нет."
+            runOnUiThread{status.text="Подключено. Назначено тревог: $count.$detail";if(count==0)Toast.makeText(this,"Сначала назначь будущие смены на сайте.",1).show()}
+        }catch(x:Exception){runOnUiThread{status.text="Ошибка загрузки: ${x.message}"}}}.start()
     }
-
-    private fun scheduleTest() {
-        val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        if (Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms()) {
-            Toast.makeText(this, "Сначала разреши точные будильники", Toast.LENGTH_LONG).show()
-            requestNeededPermissions()
-            return
-        }
-        val intent = Intent(this, AlarmReceiver::class.java)
-        val pi = PendingIntent.getBroadcast(this, 100, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + 10_000L, pi)
-        Toast.makeText(this, "Тест назначен на 10 секунд. Можешь заблокировать экран.", Toast.LENGTH_LONG).show()
+    private fun chooseRingtone(){
+        val u=getSharedPreferences("alarm_settings",0).getString("ringtone_uri",null)?.let(Uri::parse)
+        soundPicker.launch(Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply{putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE,RingtoneManager.TYPE_ALARM);putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE,"Мелодия тревоги");putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT,true);putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT,false);putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI,u)})
     }
-
-    private fun stopAlarm() {
-        stopService(Intent(this, AlarmService::class.java))
-        Toast.makeText(this, "Тревога остановлена", Toast.LENGTH_SHORT).show()
+    private fun requestPermissionsIfNeeded(){
+        if(Build.VERSION.SDK_INT>=33)ActivityCompat.requestPermissions(this,arrayOf(Manifest.permission.POST_NOTIFICATIONS),10)
+        if(Build.VERSION.SDK_INT>=31){val a=getSystemService(Context.ALARM_SERVICE) as AlarmManager;if(!a.canScheduleExactAlarms())startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,Uri.parse("package:$packageName")))}
     }
+    private fun scheduleTest(){val a=getSystemService(Context.ALARM_SERVICE) as AlarmManager;val i=PendingIntent.getBroadcast(this,100,Intent(this,AlarmReceiver::class.java),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE);a.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,System.currentTimeMillis()+10000L,i);Toast.makeText(this,"Тест назначен на 10 секунд",1).show()}
 }
