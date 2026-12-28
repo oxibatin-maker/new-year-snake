@@ -58,7 +58,7 @@ class MainActivity : ComponentActivity() {
         status.text="Загружаю расписание…"
         Thread{try{
             val shifts=SupabaseApi.loadShifts(this);val now=System.currentTimeMillis();var count=0
-            for(s in shifts){val t=SupabaseApi.alarmTimeMillis(s);if(t<now-60000L)continue
+            for(s in shifts){val t=SupabaseApi.alarmTimeMillis(s)
                 val i=Intent(this,ShiftAlarmReceiver::class.java).apply{putExtra("shift_id",s.id);putExtra("store_name",s.store);putExtra("employee_name",s.employee)}
                 val pi=PendingIntent.getBroadcast(this,s.id.hashCode(),i,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
                 val am=getSystemService(Context.ALARM_SERVICE) as AlarmManager
