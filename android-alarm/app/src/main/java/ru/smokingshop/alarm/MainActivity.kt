@@ -5,6 +5,7 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -14,10 +15,20 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.ActivityCompat
-import androidx.core.content.ContextCompat
 
 class MainActivity : ComponentActivity() {
+    private val soundPicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == RESULT_OK) {
+            val pickedUri = result.data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+            getSharedPreferences("alarm_settings", MODE_PRIVATE).edit()
+                .putString("ringtone_uri", pickedUri?.toString())
+                .apply()
+            Toast.makeText(this, "Мелодия тревоги сохранена", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val layout = LinearLayout(this).apply {
@@ -25,12 +36,16 @@ class MainActivity : ComponentActivity() {
             setPadding(48, 72, 48, 48)
         }
         layout.addView(TextView(this).apply {
-            text = "Smoking Shop\nГромкая тревога"
+            text = "Smoking Shop\\nГромкая тревога"
             textSize = 26f
         })
         layout.addView(TextView(this).apply {
-            text = "\nТестовая версия. Нажми кнопку — через 10 секунд включится громкий сигнал. Экран можно заблокировать."
+            text = "\\nТестовая версия. Нажми кнопку — через 10 секунд включится сигнал. Экран можно заблокировать."
             textSize = 17f
+        })
+        layout.addView(Button(this).apply {
+            text = "Выбрать мелодию тревоги"
+            setOnClickListener { chooseRingtone() }
         })
         layout.addView(Button(this).apply {
             text = "Проверить тревогу через 10 секунд"
@@ -41,11 +56,24 @@ class MainActivity : ComponentActivity() {
             setOnClickListener { stopAlarm() }
         })
         layout.addView(TextView(this).apply {
-            text = "\nВажно: разреши уведомления и точные будильники. Для надёжной работы позже отдельно настроим исключение из энергосбережения Samsung."
+            text = "\\nДля надёжной работы разреши уведомления и точные будильники. Позже отдельно настроим исключение из энергосбережения Samsung."
             textSize = 14f
         })
         setContentView(layout)
         requestNeededPermissions()
+    }
+
+    private fun chooseRingtone() {
+        val prefs = getSharedPreferences("alarm_settings", MODE_PRIVATE)
+        val existing = prefs.getString("ringtone_uri", null)?.let(Uri::parse)
+        val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+            putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
+            putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Мелодия тревоги")
+            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+            putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, existing)
+        }
+        soundPicker.launch(intent)
     }
 
     private fun requestNeededPermissions() {
