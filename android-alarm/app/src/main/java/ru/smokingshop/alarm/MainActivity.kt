@@ -86,7 +86,7 @@ class MainActivity : ComponentActivity() {
         val scroll = ScrollView(this)
         content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(20), dp(18), dp(28))
+            setPadding(dp(18), dp(22), dp(18), dp(32))
         }
         scroll.addView(content)
         scroll.setBackground(GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.rgb(24, 21, 17), Color.rgb(7, 7, 7), Color.rgb(10, 10, 9))))
@@ -98,9 +98,9 @@ class MainActivity : ComponentActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(15), dp(16), dp(15))
             background = GradientDrawable().apply {
-                setColor(Color.rgb(20, 19, 16))
-                setStroke(dp(1), Color.rgb(83, 69, 43))
-                cornerRadius = dp(19).toFloat()
+                setColor(Color.rgb(22, 20, 16))
+                setStroke(dp(1), Color.rgb(111, 88, 49))
+                cornerRadius = dp(22).toFloat()
             }
         }
         val params = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) }
@@ -114,7 +114,7 @@ class MainActivity : ComponentActivity() {
             text = value
             textSize = size
             setTextColor(color)
-            if (bold) setTypeface(null, android.graphics.Typeface.BOLD)
+            if (bold) setTypeface(if (size >= 20f) android.graphics.Typeface.SERIF else android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
             setPadding(0, dp(4), 0, dp(4))
         }
 
@@ -122,12 +122,13 @@ class MainActivity : ComponentActivity() {
         Button(this).apply {
             text = value
             isAllCaps = false
-            textSize = 14f
+            textSize = 14.5f
+            minHeight = dp(48)
             setTextColor(if (primary) Color.rgb(30, 23, 8) else Color.rgb(245, 220, 151))
             background = GradientDrawable().apply {
-                cornerRadius = dp(10).toFloat()
-                setColor(if (primary) Color.rgb(205, 174, 108) else Color.rgb(30, 28, 23))
-                setStroke(dp(1), if (primary) Color.rgb(205, 174, 108) else Color.rgb(91, 77, 49))
+                cornerRadius = dp(14).toFloat()
+                if (primary) setColors(intArrayOf(Color.rgb(232, 202, 139), Color.rgb(181, 139, 65))) else setColor(Color.rgb(34, 31, 25))
+                setStroke(dp(1), if (primary) Color.rgb(232, 202, 139) else Color.rgb(105, 86, 54))
             }
             setPadding(dp(10), dp(4), dp(10), dp(4))
             setOnClickListener { action() }
@@ -176,8 +177,8 @@ class MainActivity : ComponentActivity() {
         prepareRoot()
         val box = panel()
         box.addView(brandMark(112))
-        box.addView(label("SMOKING SHOP · ЯРОСЛАВЛЬ", 11f, gold, true).apply { gravity = android.view.Gravity.CENTER })
-        box.addView(label("Контроль смен", 26f, cream, true).apply { gravity = android.view.Gravity.CENTER })
+        box.addView(label("S M O K I N G   S H O P   ·   Я Р О С Л А В Л Ь", 10f, gold, true).apply { gravity = android.view.Gravity.CENTER })
+        box.addView(label("Контроль смен", 29f, cream, true).apply { gravity = android.view.Gravity.CENTER; setPadding(0, dp(4), 0, dp(10)) })
         box.addView(label("Вход сотрудника или руководителя", 14f, muted).apply { gravity = android.view.Gravity.CENTER })
         emailField = edit("Рабочая электронная почта", InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
         emailField.setText(getSharedPreferences("alarm_settings", 0).getString("user_email", ""))
@@ -689,10 +690,42 @@ class MainActivity : ComponentActivity() {
                     historyPanel.removeAllViews()
                     if (openings.isEmpty()) historyPanel.addView(label("Открытий пока нет.", 13f, muted))
                     openings.forEach { opening ->
-                        val person = employees.firstOrNull { it.id == opening.actualEmployeeId }?.fullName ?: "Сотрудник"
                         val date = try { LocalDate.parse(opening.workDate).format(DateTimeFormatter.ofPattern("dd.MM.yyyy")) } catch (_: Exception) { opening.workDate }
                         val time = try { java.time.Instant.parse(opening.confirmedAt).atZone(ZoneId.of("Europe/Moscow")).format(DateTimeFormatter.ofPattern("HH:mm")) } catch (_: Exception) { "—" }
-                        historyPanel.addView(label("$date · $person · $time", 13f, cream))
+                        val row = panel()
+                        row.addView(label("$date · $time", 15f, gold, true))
+                        row.addView(label("Фактически открыл: ${employees.firstOrNull { it.id == opening.actualEmployeeId }?.fullName ?: "Сотрудник"}", 13f, cream))
+                        val activeEmployees = employees.filter { it.isActive }
+                        if (activeEmployees.isNotEmpty()) {
+                            val picker = Spinner(this)
+                            picker.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, activeEmployees.map { it.fullName + if (it.isSubstitute) " · подмена" else "" })
+                            val current = activeEmployees.indexOfFirst { it.id == opening.actualEmployeeId }
+                            if (current >= 0) picker.setSelection(current)
+                            row.addView(label("Исправить фактического сотрудника", 12f, muted))
+                            row.addView(picker)
+                            row.addView(button("Сохранить сотрудника", true) {
+                                val chosen = activeEmployees.getOrNull(picker.selectedItemPosition) ?: return@button
+                                if (chosen.id == opening.actualEmployeeId) {
+                                    Toast.makeText(this, "Этот сотрудник уже указан.", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    AlertDialog.Builder(this).setTitle("Исправить открытие?")
+                                        .setMessage("Указать ${chosen.fullName} как фактически открывшего магазин? Если на эту дату есть смена, сотрудник и отметка смены тоже обновятся.")
+                                        .setNegativeButton("Отмена", null)
+                                        .setPositiveButton("Сохранить") { _, _ ->
+                                            runTask("Исправляю запись об открытии…", { SupabaseApi.updateStoreOpening(this, store.id, opening.workDate, chosen.id) })
+                                        }.show()
+                                }
+                            })
+                        }
+                        row.addView(button("Удалить ошибочное открытие", false) {
+                            AlertDialog.Builder(this).setTitle("Удалить открытие?")
+                                .setMessage("Удалить запись за $date? Если к этой дате привязана смена, её отметка о подтверждении тоже будет сброшена. Магазин можно будет открыть повторно.")
+                                .setNegativeButton("Отмена", null)
+                                .setPositiveButton("Удалить") { _, _ ->
+                                    runTask("Удаляю ошибочное открытие…", { SupabaseApi.deleteStoreOpening(this, store.id, opening.workDate) })
+                                }.show()
+                        })
+                        historyPanel.addView(row)
                     }
                 }
             } catch (e: Exception) {
