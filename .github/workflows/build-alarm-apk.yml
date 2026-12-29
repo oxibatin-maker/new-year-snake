@@ -1,4 +1,4 @@
-name: Build Smoking Shop Alarm APK # premium brand logo and visual refresh
+name: Build Smoking Shop Alarm APK # opening history controls and premium UI refresh
 
 on:
   workflow_dispatch:
