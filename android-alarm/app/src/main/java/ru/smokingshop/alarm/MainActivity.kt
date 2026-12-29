@@ -46,6 +46,8 @@ class MainActivity : ComponentActivity() {
     private var currentMonth: LocalDate = LocalDate.now(ZoneId.of("Europe/Moscow")).withDayOfMonth(1)
     private var activeSection = "overview"
     private var currentProfile: SupabaseApi.Profile? = null
+    private var selectedEmployeeId: String? = null
+    private var selectedStoreId: String? = null
 
     private val gold = Color.rgb(224, 181, 67)
     private val cream = Color.rgb(246, 239, 218)
@@ -335,6 +337,8 @@ class MainActivity : ComponentActivity() {
             "calendar" -> renderCalendarSection()
             "employees" -> renderEmployeesSection()
             "stores" -> renderStoresSection()
+            "employeeDetail" -> renderEmployeeDetailSection()
+            "storeDetail" -> renderStoreDetailSection()
             "alarm" -> renderAlarmSection()
             else -> renderOverviewSection()
         }
@@ -540,6 +544,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             card.addView(label(employee.fullName, 16f, cream, true))
+            card.addView(button("Открыть карточку сотрудника", true) { selectedEmployeeId = employee.id; activeSection = "employeeDetail"; renderDashboard() })
             card.addView(label(employee.email, 12f, muted))
             card.addView(label(employee.phone ?: "Телефон не указан", 12f, muted))
             card.addView(label(if (employee.isSubstitute) "Подменный сотрудник" else "Основной состав", 12f, gold))
@@ -582,10 +587,88 @@ class MainActivity : ComponentActivity() {
                 }
             }
             card.addView(label(store.name, 16f, cream, true))
+            card.addView(button("Открыть магазин", true) { selectedStoreId = store.id; activeSection = "storeDetail"; renderDashboard() })
             card.addView(label("Будни · ${store.openingWeekday.take(5)}", 14f, gold))
             card.addView(label("Выходные · ${store.openingWeekend.take(5)}", 14f, muted))
             p.addView(card)
         }
+    }
+
+
+    private fun renderEmployeeDetailSection() {
+        val employee = employees.firstOrNull { it.id == selectedEmployeeId }
+        if (employee == null) { panel("Сотрудник не найден"); return }
+        val shifts = monthShifts.filter { it.employeeId == employee.id }.sortedBy { it.date }
+        val confirmed = shifts.count { it.confirmedAt != null }
+        val p = panel("Карточка сотрудника")
+        p.addView(label(employee.fullName, 22f, cream, true))
+        p.addView(label(employee.email, 13f, muted))
+        p.addView(label(employee.phone ?: "Телефон не указан", 13f, muted))
+        p.addView(label(if (employee.isSubstitute) "Подменный сотрудник" else "Основной состав", 13f, gold))
+        p.addView(label("За выбранный месяц: \${shifts.size} смен · $confirmed подтверждено · \${shifts.size - confirmed} без отметки", 14f, cream, true))
+        p.addView(button("← К списку сотрудников") { activeSection = "employees"; renderDashboard() })
+        renderDetailCalendar("Календарь смен сотрудника", shifts, true)
+    }
+
+    private fun renderStoreDetailSection() {
+        val store = stores.firstOrNull { it.id == selectedStoreId }
+        if (store == null) { panel("Магазин не найден"); return }
+        val shifts = monthShifts.filter { it.storeId == store.id }.sortedBy { it.date }
+        val confirmed = shifts.count { it.confirmedAt != null }
+        val p = panel("Карточка магазина")
+        p.addView(label(store.name, 22f, cream, true))
+        p.addView(label("Будни · \${store.openingWeekday.take(5)}    Выходные · \${store.openingWeekend.take(5)}", 13f, muted))
+        p.addView(label("За выбранный месяц: \${shifts.size} смен · $confirmed подтверждено · \${shifts.size - confirmed} без отметки", 14f, cream, true))
+        p.addView(button("← К списку магазинов") { activeSection = "stores"; renderDashboard() })
+        renderDetailCalendar("Календарь смен магазина", shifts, false)
+    }
+
+    private fun renderDetailCalendar(title: String, shifts: List<SupabaseApi.Shift>, employeeMode: Boolean) {
+        val p = panel(title)
+        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        controls.addView(button("‹") { currentMonth = currentMonth.minusMonths(1); refreshDashboard() }, LinearLayout.LayoutParams(0, -2, 1f))
+        controls.addView(label(currentMonth.format(DateTimeFormatter.ofPattern("LLLL yyyy", java.util.Locale("ru"))), 16f, gold, true).apply { gravity = android.view.Gravity.CENTER }, LinearLayout.LayoutParams(0, -2, 3f))
+        controls.addView(button("›") { currentMonth = currentMonth.plusMonths(1); refreshDashboard() }, LinearLayout.LayoutParams(0, -2, 1f))
+        p.addView(controls)
+        val weekdays = listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        weekdays.forEach { day -> header.addView(label(day, 11f, gold, true).apply { gravity = android.view.Gravity.CENTER }, LinearLayout.LayoutParams(0, -2, 1f)) }
+        p.addView(header)
+        val first = currentMonth
+        val offset = first.dayOfWeek.value - 1
+        val days = first.lengthOfMonth()
+        val byDate = shifts.groupBy { it.date }
+        var day = 1
+        while (day <= days) {
+            val week = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for (col in 0..6) {
+                val dateNum = day - offset
+                val cell = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(4), dp(5), dp(4), dp(5))
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(7).toFloat()
+                        setColor(Color.rgb(15, 14, 11))
+                        setStroke(dp(1), Color.rgb(69, 54, 27))
+                    }
+                }
+                if (dateNum in 1..days) {
+                    val date = first.withDayOfMonth(dateNum).toString()
+                    val dayShifts = byDate[date].orEmpty()
+                    cell.addView(label(dateNum.toString(), 12f, gold, true))
+                    dayShifts.take(2).forEach { shift ->
+                        cell.addView(label(if (employeeMode) shift.store else shift.employee, 9f, cream, true))
+                        cell.addView(label(if (shift.confirmedAt != null) "✓" else "·", 10f, if (shift.confirmedAt != null) Color.rgb(134,207,154) else muted))
+                    }
+                    if (dayShifts.size > 2) cell.addView(label("+\${dayShifts.size - 2}", 9f, muted))
+                } else cell.addView(label(" ", 12f, muted))
+                week.addView(cell, LinearLayout.LayoutParams(0, dp(72), 1f).apply { rightMargin = dp(2); bottomMargin = dp(3) })
+                day++
+            }
+            p.addView(week)
+        }
+        p.addView(label("Зелёная отметка ✓ — смена подтверждена. В календаре сотрудника показан магазин, в календаре магазина — сотрудник.", 11f, muted))
+        if (shifts.isEmpty()) p.addView(label("На этот месяц смен не назначено.", 13f, muted))
     }
 
     private fun renderAlarmSection() {
