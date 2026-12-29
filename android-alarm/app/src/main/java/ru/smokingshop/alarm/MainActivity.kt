@@ -45,6 +45,7 @@ class MainActivity : ComponentActivity() {
     private var monthShifts: List<SupabaseApi.Shift> = emptyList()
     private var currentMonth: LocalDate = LocalDate.now(ZoneId.of("Europe/Moscow")).withDayOfMonth(1)
     private var activeSection = "overview"
+    private var currentProfile: SupabaseApi.Profile? = null
 
     private val gold = Color.rgb(224, 181, 67)
     private val cream = Color.rgb(246, 239, 218)
@@ -164,8 +165,8 @@ class MainActivity : ComponentActivity() {
         box.addView(crown)
         box.addView(label("SMOKING SHOP · ЯРОСЛАВЛЬ", 11f, gold, true).apply { gravity = android.view.Gravity.CENTER })
         box.addView(label("Контроль смен", 26f, cream, true).apply { gravity = android.view.Gravity.CENTER })
-        box.addView(label("Вход руководителя", 14f, muted).apply { gravity = android.view.Gravity.CENTER })
-        emailField = edit("Почта администратора", InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
+        box.addView(label("Вход сотрудника или руководителя", 14f, muted).apply { gravity = android.view.Gravity.CENTER })
+        emailField = edit("Рабочая электронная почта", InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
         emailField.setText(getSharedPreferences("alarm_settings", 0).getString("user_email", ""))
         passwordField = edit("Пароль", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
         passwordField.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
@@ -178,7 +179,7 @@ class MainActivity : ComponentActivity() {
         })
         box.addView(button("Войти и открыть панель", true) { signIn() })
         box.addView(button("Сбросить / восстановить пароль") { sendRecovery() })
-        status = label("Войдите в аккаунт администратора, чтобы загрузить магазины и смены.", 13f, muted)
+        status = label("Войдите в рабочий аккаунт, чтобы открыть свою смену или панель руководителя.", 13f, muted)
         box.addView(status)
     }
 
@@ -586,7 +587,7 @@ class MainActivity : ComponentActivity() {
     private fun sendRecovery() {
         val e = emailField.text.toString().trim()
         if (e.isBlank()) {
-            Toast.makeText(this, "Сначала укажи почту администратора", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Сначала укажи рабочую почту", Toast.LENGTH_LONG).show()
             return
         }
         status.text = "Отправляю письмо для восстановления…"
