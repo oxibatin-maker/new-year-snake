@@ -28,6 +28,13 @@ object SupabaseApi {
         if(code !in 200..299)throw IllegalStateException("Сервер ответил $code: $response")
         return response
     }
+    fun sendPasswordRecovery(email:String){
+        val redirect=URLEncoder.encode("smokingshop://auth/callback","UTF-8")
+        request("POST","/auth/v1/recover?redirect_to=$redirect",JSONObject().put("email",email))
+    }
+    fun updatePassword(accessToken:String,newPassword:String){
+        request("PUT","/auth/v1/user",JSONObject().put("password",newPassword),accessToken)
+    }
     fun login(context:Context,email:String,password:String){
         val r=JSONObject(request("POST","/auth/v1/token?grant_type=password",JSONObject().put("email",email).put("password",password)))
         context.getSharedPreferences(PREFS,0).edit().putString("access_token",r.getString("access_token")).putString("refresh_token",r.getString("refresh_token")).putLong("token_expires_at",System.currentTimeMillis()+r.optLong("expires_in",3600)*1000L).putString("user_email",email).apply()
