@@ -27,6 +27,7 @@ object SupabaseApi {
         val openingWeekend:String, val timezone:String
     )
     data class Profile(val role:String,val employeeId:String,val employeeName:String,val isSubstitute:Boolean)
+    data class StoreOpening(val workDate:String,val actualEmployeeId:String,val confirmedAt:String)
     data class Employee(
         val id:String, val fullName:String, val email:String,
         val phone:String?, val isSubstitute:Boolean, val isActive:Boolean
@@ -152,6 +153,15 @@ object SupabaseApi {
     }
     fun unlinkEmployeeFromStore(context:Context,employeeId:String,storeId:String){
         request("DELETE","/rest/v1/employee_stores?employee_id=eq.$employeeId&store_id=eq.$storeId",token=token(context))
+    }
+    fun loadStoreOpenings(context:Context,storeId:String):List<StoreOpening>{
+        val rows=JSONArray(request("GET","/rest/v1/store_openings?select=work_date,actual_employee_id,confirmed_at&store_id=eq.$storeId&order=work_date.desc&limit=10",token=token(context)))
+        val out=mutableListOf<StoreOpening>()
+        for(i in 0 until rows.length()){
+            val r=rows.getJSONObject(i)
+            out.add(StoreOpening(r.optString("work_date",""),r.optString("actual_employee_id",""),r.optString("confirmed_at","")))
+        }
+        return out
     }
     fun hasOpenedStoreToday(context:Context,storeId:String):Boolean{
         val day=LocalDate.now(ZoneId.of("Europe/Moscow")).toString()
