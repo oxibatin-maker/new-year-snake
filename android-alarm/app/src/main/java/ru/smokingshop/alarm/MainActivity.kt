@@ -3,9 +3,12 @@ package ru.smokingshop.alarm
 import android.Manifest
 import android.app.AlarmManager
 import android.app.AlertDialog
+import android.app.DatePickerDialog
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
@@ -15,105 +18,582 @@ import android.text.InputType
 import android.text.method.HideReturnsTransformationMethod
 import android.text.method.PasswordTransformationMethod
 import android.view.View
+import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.ActivityCompat
-import java.time.Instant
+import androidx.core.content.ContextCompat
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 class MainActivity : ComponentActivity() {
-    private lateinit var status:TextView
-    private lateinit var email:EditText
-    private lateinit var password:EditText
-    private lateinit var loginButton:Button
-    private val soundPicker=registerForActivityResult(ActivityResultContracts.StartActivityForResult()){r->
-        if(r.resultCode==RESULT_OK){val u=r.data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI);getSharedPreferences("alarm_settings",0).edit().putString("ringtone_uri",u?.toString()).apply();Toast.makeText(this,"Мелодия сохранена",0).show()}
+    private lateinit var content: LinearLayout
+    private lateinit var status: TextView
+    private lateinit var emailField: EditText
+    private lateinit var passwordField: EditText
+    private var stores: List<SupabaseApi.Store> = emptyList()
+    private var employees: List<SupabaseApi.Employee> = emptyList()
+    private var monthShifts: List<SupabaseApi.Shift> = emptyList()
+    private var currentMonth: LocalDate = LocalDate.now(ZoneId.of("Europe/Moscow")).withDayOfMonth(1)
+    private var activeSection = "overview"
+
+    private val gold = Color.rgb(224, 181, 67)
+    private val cream = Color.rgb(246, 239, 218)
+    private val muted = Color.rgb(177, 166, 142)
+
+    private val soundPicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        if (r.resultCode == RESULT_OK) {
+            val u = r.data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+            getSharedPreferences("alarm_settings", 0).edit().putString("ringtone_uri", u?.toString()).apply()
+            Toast.makeText(this, "Мелодия сохранена", Toast.LENGTH_SHORT).show()
+        }
     }
-    override fun onCreate(savedInstanceState:Bundle?){
+
+    override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val l=LinearLayout(this).apply{orientation=1;setPadding(40,48,40,40)}
-        l.addView(TextView(this).apply{text="Smoking Shop\nКонтроль открытия";textSize=25f})
-        status=TextView(this).apply{text="Войди в аккаунт администратора, чтобы загрузить смены.";textSize=16f;setPadding(0,20,0,20)};l.addView(status)
-        email=EditText(this).apply{hint="Почта администратора";inputType=InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS;setSingleLine(true)}
-        password=EditText(this).apply{hint="Пароль";inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD;setSingleLine(true);importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_NO}
-        l.addView(email);l.addView(password)
-        l.addView(Button(this).apply{text="Показать пароль";setOnClickListener{
-            val visible=password.transformationMethod !is HideReturnsTransformationMethod
-            password.transformationMethod=if(visible)HideReturnsTransformationMethod.getInstance() else PasswordTransformationMethod.getInstance()
-            text=if(visible)"Скрыть пароль" else "Показать пароль"
-            password.setSelection(password.text.length)
-        }})
-        val p=getSharedPreferences("alarm_settings",0);email.setText(p.getString("user_email",""))
-        loginButton=Button(this).apply{text="Войти и подключить контроль";setOnClickListener{signIn()}}
-        l.addView(loginButton)
-        l.addView(Button(this).apply{text="Сбросить / восстановить пароль";setOnClickListener{sendRecovery()}})
-        l.addView(Button(this).apply{text="Обновить расписание";setOnClickListener{loadSchedule()}})
-        l.addView(Button(this).apply{text="Выбрать мелодию тревоги";setOnClickListener{chooseRingtone()}})
-        l.addView(Button(this).apply{text="Тест тревоги через 10 секунд";setOnClickListener{scheduleTest()}})
-        l.addView(Button(this).apply{text="Остановить тревогу";setOnClickListener{stopService(Intent(this@MainActivity,AlarmService::class.java))}})
-        l.addView(TextView(this).apply{text="\nКонтрольное время — через 20 минут после открытия. Разреши приложению работать без ограничений батареи Samsung.";textSize=14f})
-        setContentView(l);requestPermissionsIfNeeded()
+        requestPermissionsIfNeeded()
+        renderLogin()
+        val recovery = handleRecoveryLink(intent)
+        val prefs = getSharedPreferences("alarm_settings", 0)
+        if (!recovery && prefs.getString("access_token", null) != null) {
+            renderDashboard()
+            refreshDashboard()
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        renderLogin()
         handleRecoveryLink(intent)
-        if(p.getString("access_token",null)!=null)status.text="Аккаунт сохранён: ${p.getString("user_email","")}. Нажми «Обновить расписание»."
     }
-    override fun onNewIntent(intent:Intent){super.onNewIntent(intent);setIntent(intent);handleRecoveryLink(intent)}
-    private fun sendRecovery(){
-        val e=email.text.toString().trim()
-        if(e.isBlank()){Toast.makeText(this,"Сначала укажи почту администратора",Toast.LENGTH_LONG).show();return}
-        status.text="Отправляю письмо для восстановления…"
-        Thread{try{SupabaseApi.sendPasswordRecovery(e);runOnUiThread{status.text="Письмо отправлено. Открой ссылку в письме на этом телефоне."}}catch(x:Exception){runOnUiThread{status.text="Не удалось отправить письмо: ${x.message}"}}}.start()
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun prepareRoot() {
+        val scroll = ScrollView(this)
+        content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(20), dp(18), dp(28))
+        }
+        scroll.addView(content)
+        scroll.setBackgroundColor(Color.rgb(9, 9, 9))
+        setContentView(scroll)
     }
-    private fun handleRecoveryLink(i:Intent?){
-        val data=i?.data?:return
-        if(data.scheme!="smokingshop"||data.host!="auth")return
-        val values=(data.fragment?:"").split("&").mapNotNull{part->val p=part.split("=",limit=2);if(p.size==2)p[0] to Uri.decode(p[1]) else null}.toMap()
-        val access=values["access_token"]
-        if(values["type"]!="recovery"||access.isNullOrBlank()){status.text="Ссылка восстановления неполная или устарела. Запроси новое письмо.";return}
-        val field=EditText(this).apply{hint="Новый пароль";inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD}
-        AlertDialog.Builder(this).setTitle("Новый пароль").setMessage("Придумай новый пароль для администратора.").setView(field)
-            .setNegativeButton("Отмена",null).setPositiveButton("Сохранить"){_,_->val pw=field.text.toString()
-                if(pw.length<6){status.text="Пароль должен содержать не менее 6 символов.";return@setPositiveButton}
-                status.text="Сохраняю новый пароль…"
-                Thread{try{SupabaseApi.updatePassword(access,pw);runOnUiThread{status.text="Пароль успешно изменён. Теперь войди с новым паролем.";password.setText("");getSharedPreferences("alarm_settings",0).edit().clear().apply()}}catch(x:Exception){runOnUiThread{status.text="Не удалось изменить пароль: ${x.message}"}}}.start()
-            }.show()
-        i.data=null
-    }
-    private fun signIn(){
-        val e=email.text.toString().trim();val pw=password.text.toString()
-        if(e.isBlank()||pw.isBlank()){Toast.makeText(this,"Введи почту и пароль",1).show();return}
-        loginButton.isEnabled=false
-        status.text="Подключаюсь к серверу…"
-        Thread{try{SupabaseApi.login(this,e,pw);runOnUiThread{loginButton.isEnabled=true;password.text.clear();loadSchedule()}}catch(x:Exception){runOnUiThread{loginButton.isEnabled=true;status.text="Не удалось войти: ${x.message}"}}}.start()
-    }
-    private fun loadSchedule(){
-        status.text="Загружаю расписание…"
-        Thread{try{
-            val shifts=SupabaseApi.loadShifts(this);val now=System.currentTimeMillis();var count=0
-            for(s in shifts){val t=SupabaseApi.alarmTimeMillis(s)
-                val i=Intent(this,ShiftAlarmReceiver::class.java).apply{putExtra("shift_id",s.id);putExtra("store_name",s.store);putExtra("employee_name",s.employee)}
-                val pi=PendingIntent.getBroadcast(this,s.id.hashCode(),i,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-                val am=getSystemService(Context.ALARM_SERVICE) as AlarmManager
-                if(Build.VERSION.SDK_INT>=31&&!am.canScheduleExactAlarms())throw IllegalStateException("Разреши точные будильники")
-                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,maxOf(t,now+5000L),pi);count++
+
+    private fun panel(title: String? = null): LinearLayout {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(15), dp(16), dp(15))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(25, 22, 16))
+                setStroke(dp(1), Color.rgb(91, 70, 29))
+                cornerRadius = dp(15).toFloat()
             }
-            val next=shifts.minByOrNull{SupabaseApi.alarmTimeMillis(it)}
-            val detail=next?.let{val d=Instant.ofEpochMilli(SupabaseApi.alarmTimeMillis(it)).atZone(ZoneId.of("Europe/Moscow")).format(DateTimeFormatter.ofPattern("dd.MM HH:mm")); "\nБлижайшая: ${it.store}, ${it.employee} — $d"}?:"\nБудущих смен в базе нет."
-            runOnUiThread{status.text="Подключено. Назначено тревог: $count.$detail";if(count==0)Toast.makeText(this,"Сначала назначь будущие смены на сайте.",1).show()}
-        }catch(x:Exception){runOnUiThread{status.text="Ошибка загрузки: ${x.message}"}}}.start()
+        }
+        val params = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) }
+        content.addView(box, params)
+        if (!title.isNullOrBlank()) box.addView(label(title, 20f, cream, true))
+        return box
     }
-    private fun chooseRingtone(){
-        val u=getSharedPreferences("alarm_settings",0).getString("ringtone_uri",null)?.let(Uri::parse)
-        soundPicker.launch(Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply{putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE,RingtoneManager.TYPE_ALARM);putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE,"Мелодия тревоги");putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT,true);putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT,false);putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI,u)})
+
+    private fun label(value: String, size: Float = 14f, color: Int = cream, bold: Boolean = false): TextView =
+        TextView(this).apply {
+            text = value
+            textSize = size
+            setTextColor(color)
+            if (bold) setTypeface(null, android.graphics.Typeface.BOLD)
+            setPadding(0, dp(4), 0, dp(4))
+        }
+
+    private fun button(value: String, primary: Boolean = false, action: () -> Unit): Button =
+        Button(this).apply {
+            text = value
+            isAllCaps = false
+            textSize = 14f
+            setTextColor(if (primary) Color.rgb(30, 23, 8) else Color.rgb(245, 220, 151))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(if (primary) Color.rgb(218, 171, 53) else Color.rgb(37, 31, 19))
+                setStroke(dp(1), if (primary) Color.rgb(218, 171, 53) else Color.rgb(112, 84, 34))
+            }
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+            setOnClickListener { action() }
+        }
+
+    private fun addButtonRow(parent: LinearLayout, items: List<Pair<String, () -> Unit>>) {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        parent.addView(row)
+        items.forEachIndexed { index, item ->
+            val b = button(item.first, index == 0, item.second)
+            val lp = LinearLayout.LayoutParams(0, -2, 1f).apply {
+                if (index > 0) leftMargin = dp(7)
+            }
+            row.addView(b, lp)
+        }
     }
-    private fun requestPermissionsIfNeeded(){
-        if(Build.VERSION.SDK_INT>=33)ActivityCompat.requestPermissions(this,arrayOf(Manifest.permission.POST_NOTIFICATIONS),10)
-        if(Build.VERSION.SDK_INT>=31){val a=getSystemService(Context.ALARM_SERVICE) as AlarmManager;if(!a.canScheduleExactAlarms())startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,Uri.parse("package:$packageName")))}
+
+    private fun edit(hintText: String, type: Int = InputType.TYPE_CLASS_TEXT): EditText =
+        EditText(this).apply {
+            hint = hintText
+            inputType = type
+            setSingleLine(true)
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            setHintTextColor(muted)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(Color.rgb(10, 10, 9))
+                setStroke(dp(1), Color.rgb(103, 79, 34))
+            }
+        }
+
+    private fun renderLogin() {
+        prepareRoot()
+        val box = panel()
+        val crown = label("♛", 42f, gold, true).apply { gravity = android.view.Gravity.CENTER }
+        box.addView(crown)
+        box.addView(label("SMOKING SHOP · ЯРОСЛАВЛЬ", 11f, gold, true).apply { gravity = android.view.Gravity.CENTER })
+        box.addView(label("Контроль смен", 26f, cream, true).apply { gravity = android.view.Gravity.CENTER })
+        box.addView(label("Вход руководителя", 14f, muted).apply { gravity = android.view.Gravity.CENTER })
+        emailField = edit("Почта администратора", InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
+        emailField.setText(getSharedPreferences("alarm_settings", 0).getString("user_email", ""))
+        passwordField = edit("Пароль", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        passwordField.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+        box.addView(emailField)
+        box.addView(passwordField)
+        box.addView(button("Показать пароль") {
+            val visible = passwordField.transformationMethod !is HideReturnsTransformationMethod
+            passwordField.transformationMethod = if (visible) HideReturnsTransformationMethod.getInstance() else PasswordTransformationMethod.getInstance()
+            passwordField.setSelection(passwordField.text.length)
+        })
+        box.addView(button("Войти и открыть панель", true) { signIn() })
+        box.addView(button("Сбросить / восстановить пароль") { sendRecovery() })
+        status = label("Войдите в аккаунт администратора, чтобы загрузить магазины и смены.", 13f, muted)
+        box.addView(status)
     }
-    private fun scheduleTest(){val a=getSystemService(Context.ALARM_SERVICE) as AlarmManager;val i=PendingIntent.getBroadcast(this,100,Intent(this,AlarmReceiver::class.java),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE);a.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,System.currentTimeMillis()+10000L,i);Toast.makeText(this,"Тест назначен на 10 секунд",1).show()}
+
+    private fun renderDashboard() {
+        prepareRoot()
+        val header = panel()
+        header.addView(label("♛  SMOKING SHOP", 12f, gold, true))
+        header.addView(label("Панель руководителя", 24f, cream, true))
+        header.addView(label(getSharedPreferences("alarm_settings", 0).getString("user_email", "") ?: "", 12f, muted))
+        header.addView(button("Выйти из аккаунта") {
+            getSharedPreferences("alarm_settings", 0).edit().clear().apply()
+            renderLogin()
+            status.text = "Вы вышли из аккаунта."
+        })
+        status = label("Подключаюсь к общей базе…", 13f, muted)
+        content.addView(status)
+        val nav = panel()
+        nav.addView(label("РАЗДЕЛЫ", 11f, gold, true))
+        val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        nav.addView(row1); nav.addView(row2)
+        listOf("overview" to "Обзор", "calendar" to "Календарь", "employees" to "Сотрудники", "stores" to "Магазины", "alarm" to "Тревога").forEachIndexed { i, pair ->
+            val target = if (i < 2) row1 else row2
+            val b = button(pair.second, activeSection == pair.first) { activeSection = pair.first; renderDashboard() }
+            val lp = LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(6); bottomMargin = dp(6) }
+            target.addView(b, lp)
+        }
+        renderSection()
+    }
+
+    private fun renderSection() {
+        when (activeSection) {
+            "calendar" -> renderCalendarSection()
+            "employees" -> renderEmployeesSection()
+            "stores" -> renderStoresSection()
+            "alarm" -> renderAlarmSection()
+            else -> renderOverviewSection()
+        }
+    }
+
+    private fun refreshDashboard() {
+        status.text = "Обновляю магазины, сотрудников и расписание…"
+        Thread {
+            try {
+                val newStores = SupabaseApi.loadStores(this)
+                val newEmployees = SupabaseApi.loadEmployees(this)
+                val start = currentMonth.toString()
+                val end = currentMonth.plusMonths(1).minusDays(1).toString()
+                val newMonthShifts = SupabaseApi.loadShifts(this, start, end)
+                val upcoming = SupabaseApi.loadShifts(this)
+                scheduleShiftAlarms(upcoming)
+                stores = newStores
+                employees = newEmployees
+                monthShifts = newMonthShifts
+                runOnUiThread {
+                    status.text = "Данные синхронизированы с сайтом."
+                    renderDashboard()
+                }
+            } catch (e: Exception) {
+                runOnUiThread { status.text = "Не удалось обновить данные: ${e.message}" }
+            }
+        }.start()
+    }
+
+    private fun scheduleShiftAlarms(shifts: List<SupabaseApi.Shift>) {
+        val alarmManager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        if (Build.VERSION.SDK_INT >= 31 && !alarmManager.canScheduleExactAlarms()) return
+        val now = System.currentTimeMillis()
+        shifts.forEach { shift ->
+            val intent = Intent(this, ShiftAlarmReceiver::class.java).apply {
+                putExtra("shift_id", shift.id)
+                putExtra("store_name", shift.store)
+                putExtra("employee_name", shift.employee)
+            }
+            val operation = PendingIntent.getBroadcast(
+                this, shift.id.hashCode(), intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            alarmManager.setExactAndAllowWhileIdle(
+                AlarmManager.RTC_WAKEUP, maxOf(SupabaseApi.alarmTimeMillis(shift), now + 5000L), operation
+            )
+        }
+    }
+
+    private fun renderOverviewSection() {
+        val p = panel("Состояние системы")
+        val today = LocalDate.now(ZoneId.of("Europe/Moscow")).toString()
+        val todays = monthShifts.filter { it.date == today }
+        val late = monthShifts.count { it.confirmedAt == null && System.currentTimeMillis() > SupabaseApi.alarmTimeMillis(it) }
+        p.addView(label("Магазинов: ${stores.size}    Сотрудников: ${employees.count { it.isActive }}", 15f, gold, true))
+        p.addView(label("Смен в этом месяце: ${monthShifts.size}", 14f, cream))
+        p.addView(label("На сегодня: ${todays.size}    Просроченных отметок: $late", 14f, if (late > 0) Color.rgb(232, 139, 117) else muted))
+        p.addView(button("↻ Обновить данные", true) { refreshDashboard() })
+        val list = panel("Ближайшие смены")
+        val upcoming = monthShifts.filter { it.date >= today }.sortedBy { it.date }.take(8)
+        if (upcoming.isEmpty()) list.addView(label("В этом месяце будущих смен нет.", 14f, muted))
+        upcoming.forEach { list.addView(shiftSummary(it)) }
+    }
+
+    private fun shiftSummary(shift: SupabaseApi.Shift): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(8), 0, dp(8))
+        }
+        row.addView(label("${shift.date.split("-").reversed().joinToString(".")} · ${shift.store}", 15f, cream, true))
+        row.addView(label("${shift.employee} · открытие ${openingTime(shift)}", 13f, muted))
+        row.addView(label(shiftStatus(shift), 12f, if (shift.confirmedAt != null) Color.rgb(134, 207, 154) else if (System.currentTimeMillis() > SupabaseApi.alarmTimeMillis(shift)) Color.rgb(232, 139, 117) else gold))
+        return row
+    }
+
+    private fun openingTime(shift: SupabaseApi.Shift): String {
+        val d = LocalDate.parse(shift.date)
+        return (if (d.dayOfWeek.value >= 6) shift.openingWeekend else shift.openingWeekday).take(5)
+    }
+
+    private fun shiftStatus(shift: SupabaseApi.Shift): String = when {
+        shift.confirmedAt != null -> "✓ Подтверждено"
+        System.currentTimeMillis() > SupabaseApi.alarmTimeMillis(shift) -> "Не подтверждено вовремя"
+        else -> "Ожидается подтверждение"
+    }
+
+    private fun renderCalendarSection() {
+        val p = panel("Календарь смен")
+        p.addView(label("Все магазины и назначения на месяц", 13f, muted))
+        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        controls.addView(button("‹") {
+            currentMonth = currentMonth.minusMonths(1)
+            refreshDashboard()
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        controls.addView(label(currentMonth.format(DateTimeFormatter.ofPattern("LLLL yyyy", java.util.Locale("ru"))), 17f, gold, true).apply {
+            gravity = android.view.Gravity.CENTER
+        }, LinearLayout.LayoutParams(0, -2, 2f))
+        controls.addView(button("›") {
+            currentMonth = currentMonth.plusMonths(1)
+            refreshDashboard()
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        p.addView(controls)
+        p.addView(button("＋ Добавить смену", true) { showAddShiftDialog() })
+        val byDate = monthShifts.sortedWith(compareBy<SupabaseApi.Shift> { it.date }.thenBy { it.store })
+            .groupBy { it.date }
+        if (byDate.isEmpty()) p.addView(label("На этот месяц пока нет назначенных смен.", 14f, muted))
+        byDate.forEach { (date, shifts) ->
+            p.addView(label(date.split("-").reversed().joinToString("."), 17f, gold, true))
+            shifts.forEach { shift ->
+                val card = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(10), dp(9), dp(10), dp(9))
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(9).toFloat()
+                        setColor(Color.rgb(15, 14, 11))
+                        setStroke(dp(1), Color.rgb(69, 54, 27))
+                    }
+                }
+                card.addView(label(shift.store, 15f, cream, true))
+                card.addView(label("${shift.employee} · открытие ${openingTime(shift)}", 13f, muted))
+                card.addView(label(shiftStatus(shift), 12f, if (shift.confirmedAt != null) Color.rgb(134, 207, 154) else if (System.currentTimeMillis() > SupabaseApi.alarmTimeMillis(shift)) Color.rgb(232, 139, 117) else gold))
+                val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                actions.addView(button("Замена") { showReplaceDialog(shift) }, LinearLayout.LayoutParams(0, -2, 1f))
+                actions.addView(button("Удалить") { confirmDeleteShift(shift) }, LinearLayout.LayoutParams(0, -2, 1f))
+                card.addView(actions)
+                p.addView(card)
+                val space = label("", 3f); p.addView(space)
+            }
+        }
+    }
+
+    private fun showAddShiftDialog() {
+        if (stores.isEmpty() || employees.none { it.isActive }) {
+            Toast.makeText(this, "Сначала добавь магазин и активного сотрудника.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
+        val storeSpinner = Spinner(this)
+        storeSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, stores.map { it.name })
+        val activeEmployees = employees.filter { it.isActive }
+        val employeeSpinner = Spinner(this)
+        employeeSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, activeEmployees.map { it.fullName + if (it.isSubstitute) " · подмена" else "" })
+        var chosenDate = LocalDate.now(ZoneId.of("Europe/Moscow"))
+        val dateButton = button("Дата: ${chosenDate.format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))}") {
+            DatePickerDialog(this, { _, y, m, d ->
+                chosenDate = LocalDate.of(y, m + 1, d)
+                dateButtonText(dateButton, chosenDate)
+            }, chosenDate.year, chosenDate.monthValue - 1, chosenDate.dayOfMonth).show()
+        }
+        val notes = edit("Примечание (необязательно)")
+        box.addView(label("Магазин", 12f, muted)); box.addView(storeSpinner)
+        box.addView(label("Сотрудник", 12f, muted)); box.addView(employeeSpinner)
+        box.addView(dateButton); box.addView(notes)
+        AlertDialog.Builder(this).setTitle("Новое назначение").setView(box)
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("Назначить") { _, _ ->
+                runTask("Сохраняю смену…", {
+                    SupabaseApi.createShift(this, stores[storeSpinner.selectedItemPosition].id, activeEmployees[employeeSpinner.selectedItemPosition].id, chosenDate.toString(), notes.text.toString().trim().ifBlank { null })
+                })
+            }.show()
+    }
+
+    private fun dateButtonText(button: Button, date: LocalDate) {
+        button.text = "Дата: ${date.format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))}"
+    }
+
+    private fun showReplaceDialog(shift: SupabaseApi.Shift) {
+        val active = employees.filter { it.isActive }
+        if (active.isEmpty()) return
+        val spinner = Spinner(this)
+        spinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, active.map { it.fullName + if (it.isSubstitute) " · подмена" else "" })
+        val current = active.indexOfFirst { it.id == shift.employeeId }
+        if (current >= 0) spinner.setSelection(current)
+        AlertDialog.Builder(this).setTitle("Замена · ${shift.store}").setMessage("Выбери нового сотрудника")
+            .setView(spinner).setNegativeButton("Отмена", null)
+            .setPositiveButton("Сохранить") { _, _ ->
+                runTask("Сохраняю замену…", { SupabaseApi.replaceShiftEmployee(this, shift.id, active[spinner.selectedItemPosition].id) })
+            }.show()
+    }
+
+    private fun confirmDeleteShift(shift: SupabaseApi.Shift) {
+        AlertDialog.Builder(this).setTitle("Удалить смену?")
+            .setMessage("${shift.store} · ${shift.date} · ${shift.employee}")
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("Удалить") { _, _ -> runTask("Удаляю назначение…", { SupabaseApi.deleteShift(this, shift.id) }) }
+            .show()
+    }
+
+    private fun renderEmployeesSection() {
+        val p = panel("Сотрудники")
+        p.addView(label("Основной состав и подменные сотрудники", 13f, muted))
+        p.addView(button("＋ Добавить сотрудника", true) { showAddEmployeeDialog() })
+        if (employees.isEmpty()) p.addView(label("Список сотрудников пока пуст.", 14f, muted))
+        employees.forEach { employee ->
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(10), dp(9), dp(10), dp(9))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(9).toFloat()
+                    setColor(Color.rgb(15, 14, 11))
+                    setStroke(dp(1), Color.rgb(69, 54, 27))
+                }
+            }
+            card.addView(label(employee.fullName, 16f, cream, true))
+            card.addView(label(employee.email, 12f, muted))
+            card.addView(label(employee.phone ?: "Телефон не указан", 12f, muted))
+            card.addView(label(if (employee.isSubstitute) "Подменный сотрудник" else "Основной состав", 12f, gold))
+            card.addView(button(if (employee.isActive) "Отключить сотрудника" else "Включить сотрудника", !employee.isActive) {
+                runTask("Обновляю сотрудника…", { SupabaseApi.setEmployeeActive(this, employee.id, !employee.isActive) })
+            })
+            p.addView(card)
+        }
+    }
+
+    private fun showAddEmployeeDialog() {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
+        val name = edit("Имя и фамилия")
+        val email = edit("Рабочая почта", InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
+        val phone = edit("Телефон", InputType.TYPE_CLASS_PHONE)
+        val substitute = CheckBox(this).apply { text = "Подменный сотрудник"; setTextColor(cream) }
+        box.addView(name); box.addView(email); box.addView(phone); box.addView(substitute)
+        AlertDialog.Builder(this).setTitle("Новый сотрудник").setView(box)
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("Добавить") { _, _ ->
+                if (name.text.isBlank() || email.text.isBlank()) {
+                    Toast.makeText(this, "Укажи имя и рабочую почту.", Toast.LENGTH_LONG).show()
+                } else {
+                    runTask("Добавляю сотрудника…", { SupabaseApi.addEmployee(this, name.text.toString().trim(), email.text.toString().trim(), phone.text.toString().trim().ifBlank { null }, substitute.isChecked) })
+                }
+            }.show()
+    }
+
+    private fun renderStoresSection() {
+        val p = panel("Магазины")
+        p.addView(label("Часовой пояс всех точек — Москва (UTC+3)", 13f, muted))
+        stores.forEach { store ->
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(9).toFloat()
+                    setColor(Color.rgb(15, 14, 11))
+                    setStroke(dp(1), Color.rgb(69, 54, 27))
+                }
+            }
+            card.addView(label(store.name, 16f, cream, true))
+            card.addView(label("Будни · ${store.openingWeekday.take(5)}", 14f, gold))
+            card.addView(label("Выходные · ${store.openingWeekend.take(5)}", 14f, muted))
+            p.addView(card)
+        }
+    }
+
+    private fun renderAlarmSection() {
+        val p = panel("Громкая тревога")
+        p.addView(label("Контроль открытия срабатывает через 20 минут после времени открытия магазина.", 13f, muted))
+        p.addView(button("Выбрать мелодию тревоги") { chooseRingtone() })
+        p.addView(button("Тест тревоги через 10 секунд", true) { scheduleTest() })
+        p.addView(button("Остановить тревогу") { stopService(Intent(this, AlarmService::class.java)) })
+    }
+
+    private fun runTask(message: String, action: () -> Unit) {
+        status.text = message
+        Thread {
+            try {
+                action()
+                val newStores = SupabaseApi.loadStores(this)
+                val newEmployees = SupabaseApi.loadEmployees(this)
+                val start = currentMonth.toString()
+                val end = currentMonth.plusMonths(1).minusDays(1).toString()
+                val newShifts = SupabaseApi.loadShifts(this, start, end)
+                scheduleShiftAlarms(SupabaseApi.loadShifts(this))
+                stores = newStores; employees = newEmployees; monthShifts = newShifts
+                runOnUiThread { status.text = "Изменения сохранены и синхронизированы."; renderDashboard() }
+            } catch (e: Exception) {
+                runOnUiThread { status.text = "Не удалось выполнить действие: ${e.message}" }
+            }
+        }.start()
+    }
+
+    private fun signIn() {
+        val e = emailField.text.toString().trim()
+        val pw = passwordField.text.toString()
+        if (e.isBlank() || pw.isBlank()) {
+            Toast.makeText(this, "Введи почту и пароль", Toast.LENGTH_SHORT).show()
+            return
+        }
+        status.text = "Подключаюсь к серверу…"
+        Thread {
+            try {
+                SupabaseApi.login(this, e, pw)
+                runOnUiThread {
+                    activeSection = "overview"
+                    renderDashboard()
+                    refreshDashboard()
+                }
+            } catch (x: Exception) {
+                runOnUiThread { status.text = "Не удалось войти: ${x.message}" }
+            }
+        }.start()
+    }
+
+    private fun sendRecovery() {
+        val e = emailField.text.toString().trim()
+        if (e.isBlank()) {
+            Toast.makeText(this, "Сначала укажи почту администратора", Toast.LENGTH_LONG).show()
+            return
+        }
+        status.text = "Отправляю письмо для восстановления…"
+        Thread {
+            try {
+                SupabaseApi.sendPasswordRecovery(e)
+                runOnUiThread { status.text = "Письмо отправлено. Открой ссылку в письме на этом телефоне." }
+            } catch (x: Exception) {
+                runOnUiThread { status.text = "Не удалось отправить письмо: ${x.message}" }
+            }
+        }.start()
+    }
+
+    private fun handleRecoveryLink(i: Intent?): Boolean {
+        val data = i?.data ?: return false
+        if (data.scheme != "smokingshop" || data.host != "auth") return false
+        val values = (data.fragment ?: "").split("&").mapNotNull { part ->
+            val p = part.split("=", limit = 2)
+            if (p.size == 2) p[0] to Uri.decode(p[1]) else null
+        }.toMap()
+        val access = values["access_token"]
+        if (values["type"] != "recovery" || access.isNullOrBlank()) {
+            status.text = "Ссылка восстановления неполная или устарела. Запроси новое письмо."
+            return true
+        }
+        val field = edit("Новый пароль", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        AlertDialog.Builder(this).setTitle("Новый пароль").setMessage("Придумай новый пароль для администратора.").setView(field)
+            .setNegativeButton("Отмена", null).setPositiveButton("Сохранить") { _, _ ->
+                val pw = field.text.toString()
+                if (pw.length < 6) {
+                    status.text = "Пароль должен содержать не менее 6 символов."
+                    return@setPositiveButton
+                }
+                status.text = "Сохраняю новый пароль…"
+                Thread {
+                    try {
+                        SupabaseApi.updatePassword(access, pw)
+                        runOnUiThread {
+                            status.text = "Пароль успешно изменён. Теперь войди с новым паролем."
+                            passwordField.setText("")
+                            getSharedPreferences("alarm_settings", 0).edit().clear().apply()
+                        }
+                    } catch (x: Exception) {
+                        runOnUiThread { status.text = "Не удалось изменить пароль: ${x.message}" }
+                    }
+                }.start()
+            }.show()
+        i.data = null
+        return true
+    }
+
+    private fun chooseRingtone() {
+        val u = getSharedPreferences("alarm_settings", 0).getString("ringtone_uri", null)?.let(Uri::parse)
+        soundPicker.launch(Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+            putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
+            putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Мелодия тревоги")
+            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+            putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, u)
+        })
+    }
+
+    private fun requestPermissionsIfNeeded() {
+        if (Build.VERSION.SDK_INT >= 33) ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 10)
+        if (Build.VERSION.SDK_INT >= 31) {
+            val a = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            if (!a.canScheduleExactAlarms()) startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:$packageName")))
+        }
+    }
+
+    private fun scheduleTest() {
+        val a = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val i = PendingIntent.getBroadcast(this, 100, Intent(this, AlarmReceiver::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        a.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + 10000L, i)
+        Toast.makeText(this, "Тест назначен на 10 секунд", Toast.LENGTH_SHORT).show()
+    }
 }
