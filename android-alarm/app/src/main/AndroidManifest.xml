@@ -9,7 +9,7 @@
  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
  <uses-permission android:name="android.permission.VIBRATE"/>
  <uses-permission android:name="android.permission.WAKE_LOCK"/>
- <application android:theme="@android:style/Theme.Material.NoActionBar" android:label="Smoking Shop — Тревога" android:allowBackup="false">
+ <application android:theme="@android:style/Theme.Material.NoActionBar" android:label="Smoking Shop — Тревога" android:allowBackup="false" android:icon="@drawable/brand_logo" android:roundIcon="@drawable/brand_logo">
   <activity android:name=".AlarmActivity" android:exported="false" android:showWhenLocked="true" android:turnScreenOn="true"/>
   <activity android:name=".MainActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter><intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="smokingshop" android:host="auth" android:path="/callback"/></intent-filter></activity>
   <receiver android:name=".AlarmReceiver" android:exported="false"/>
