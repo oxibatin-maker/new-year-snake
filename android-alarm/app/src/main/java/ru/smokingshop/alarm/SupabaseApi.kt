@@ -144,8 +144,14 @@ object SupabaseApi {
     }
     fun openStore(context:Context,storeId:String,profile:Profile){
         val day=LocalDate.now(ZoneId.of("Europe/Moscow")).toString()
+        val t=token(context)
         val body=JSONObject().put("store_id",storeId).put("work_date",day).put("actual_employee_id",profile.employeeId)
-        request("POST","/rest/v1/store_openings",body,token(context))
+        request("POST","/rest/v1/store_openings",body,token=t)
+        val shifts=JSONArray(request("GET","/rest/v1/shift_assignments?select=id&store_id=eq.$storeId&employee_id=eq.${profile.employeeId}&shift_date=eq.$day",token=t))
+        if(shifts.length()>0){
+            val shiftId=shifts.getJSONObject(0).getString("id")
+            request("POST","/rest/v1/shift_checkins",JSONObject().put("shift_id",shiftId),token=t)
+        }
     }
     fun alarmTimeMillis(s:Shift):Long{
         val d=LocalDate.parse(s.date);val raw=if(d.dayOfWeek.value>=6)s.openingWeekend else s.openingWeekday
