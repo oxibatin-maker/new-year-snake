@@ -605,7 +605,7 @@ class MainActivity : ComponentActivity() {
         p.addView(label(employee.email, 13f, muted))
         p.addView(label(employee.phone ?: "Телефон не указан", 13f, muted))
         p.addView(label(if (employee.isSubstitute) "Подменный сотрудник" else "Основной состав", 13f, gold))
-        p.addView(label("За выбранный месяц: \${shifts.size} смен · $confirmed подтверждено · \${shifts.size - confirmed} без отметки", 14f, cream, true))
+        p.addView(label("За выбранный месяц: ${shifts.size} смен · $confirmed подтверждено · ${shifts.size - confirmed} без отметки", 14f, cream, true))
         p.addView(button("← К списку сотрудников") { activeSection = "employees"; renderDashboard() })
         renderDetailCalendar("Календарь смен сотрудника", shifts, true)
     }
@@ -617,9 +617,56 @@ class MainActivity : ComponentActivity() {
         val confirmed = shifts.count { it.confirmedAt != null }
         val p = panel("Карточка магазина")
         p.addView(label(store.name, 22f, cream, true))
-        p.addView(label("Будни · \${store.openingWeekday.take(5)}    Выходные · \${store.openingWeekend.take(5)}", 13f, muted))
-        p.addView(label("За выбранный месяц: \${shifts.size} смен · $confirmed подтверждено · \${shifts.size - confirmed} без отметки", 14f, cream, true))
+        p.addView(label("График работы", 15f, gold, true))
+        p.addView(label("Понедельник–пятница · ${store.openingWeekday.take(5)}", 14f, cream))
+        p.addView(label("Суббота–воскресенье · ${store.openingWeekend.take(5)}", 14f, cream))
+        p.addView(label("Часовой пояс · Москва (UTC+3)", 12f, muted))
+        p.addView(label("За выбранный месяц: ${shifts.size} смен · $confirmed подтверждено · ${shifts.size - confirmed} без отметки", 14f, cream, true))
         p.addView(button("← К списку магазинов") { activeSection = "stores"; renderDashboard() })
+
+        val staffPanel = panel("Закреплённые сотрудники и допуск")
+        staffPanel.addView(label("Загружаю список сотрудников…", 13f, muted))
+        Thread {
+            try {
+                val linked = SupabaseApi.loadStoreEmployees(this, store.id)
+                runOnUiThread {
+                    staffPanel.removeAllViews()
+                    staffPanel.addView(label("Закреплённые сотрудники", 16f, gold, true))
+                    val regular = linked.filter { !it.isSubstitute }
+                    val substitutes = linked.filter { it.isSubstitute }
+                    if (regular.isEmpty()) staffPanel.addView(label("Основные сотрудники пока не закреплены.", 13f, muted))
+                    regular.forEach { employee ->
+                        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
+                        row.addView(label(employee.fullName, 14f, cream, true), LinearLayout.LayoutParams(0, -2, 1f))
+                        row.addView(button("Убрать", false) { runTask("Убираю сотрудника из магазина…", { SupabaseApi.unlinkEmployeeFromStore(this, employee.id, store.id) }) })
+                        staffPanel.addView(row)
+                    }
+                    staffPanel.addView(label("Подменные сотрудники с доступом", 16f, gold, true))
+                    if (substitutes.isEmpty()) staffPanel.addView(label("Подменные пока не допущены к этому магазину.", 13f, muted))
+                    substitutes.forEach { employee ->
+                        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
+                        row.addView(label(employee.fullName, 14f, cream, true), LinearLayout.LayoutParams(0, -2, 1f))
+                        row.addView(button("Отозвать", false) { runTask("Отзываю доступ подменного…", { SupabaseApi.unlinkEmployeeFromStore(this, employee.id, store.id) }) })
+                        staffPanel.addView(row)
+                    }
+                    val activeChoices = employees.filter { it.isActive && linked.none { link -> link.id == it.id } }
+                    if (activeChoices.isNotEmpty()) {
+                        staffPanel.addView(label("Добавить сотрудника или подменного", 15f, gold, true))
+                        val spinner = Spinner(this)
+                        spinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, activeChoices.map { it.fullName + if (it.isSubstitute) " · подмена" else "" })
+                        staffPanel.addView(spinner)
+                        staffPanel.addView(button("Разрешить открывать этот магазин", true) {
+                            val chosen = activeChoices.getOrNull(spinner.selectedItemPosition) ?: return@button
+                            runTask("Сохраняю доступ к магазину…", { SupabaseApi.linkEmployeeToStore(this, chosen.id, store.id) })
+                        })
+                    } else {
+                        staffPanel.addView(label("Все активные сотрудники уже привязаны к этому магазину.", 12f, muted))
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread { staffPanel.removeAllViews(); staffPanel.addView(label("Не удалось загрузить доступы: ${e.message}", 13f, Color.RED)) }
+            }
+        }.start()
         renderDetailCalendar("Календарь смен магазина", shifts, false)
     }
 
@@ -660,7 +707,7 @@ class MainActivity : ComponentActivity() {
                         cell.addView(label(if (employeeMode) shift.store else shift.employee, 9f, cream, true))
                         cell.addView(label(if (shift.confirmedAt != null) "✓" else "·", 10f, if (shift.confirmedAt != null) Color.rgb(134,207,154) else muted))
                     }
-                    if (dayShifts.size > 2) cell.addView(label("+\${dayShifts.size - 2}", 9f, muted))
+                    if (dayShifts.size > 2) cell.addView(label("+${dayShifts.size - 2}", 9f, muted))
                 } else cell.addView(label(" ", 12f, muted))
                 week.addView(cell, LinearLayout.LayoutParams(0, dp(72), 1f).apply { rightMargin = dp(2); bottomMargin = dp(3) })
                 day++
