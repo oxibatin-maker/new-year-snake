@@ -85,9 +85,14 @@ object SupabaseApi {
         val shiftIds = (0 until rows.length()).map { rows.getJSONObject(it).getString("id") }
         val correctedIds = mutableSetOf<String>()
         if (shiftIds.isNotEmpty()) {
-            val inList = shiftIds.joinToString(",")
-            val overrides = JSONArray(request("GET","/rest/v1/shift_status_overrides?select=shift_id,status&shift_id=in.($inList)&status=eq.on_time",token=token(context)))
-            for (i in 0 until overrides.length()) correctedIds.add(overrides.getJSONObject(i).getString("shift_id"))
+            try {
+                val inList = shiftIds.joinToString(",")
+                val overrides = JSONArray(request("GET","/rest/v1/shift_status_overrides?select=shift_id,status&shift_id=in.($inList)&status=eq.on_time",token=token(context)))
+                for (i in 0 until overrides.length()) correctedIds.add(overrides.getJSONObject(i).getString("shift_id"))
+            } catch (_: Exception) {
+                // Employee access to manager-only correction records may be restricted.
+                // Keep the employee schedule available even when overrides cannot be read.
+            }
         }
         for(i in 0 until rows.length()){
             val r=rows.getJSONObject(i);val s=r.optJSONObject("stores")?:continue;val e=r.optJSONObject("employees")?:continue
