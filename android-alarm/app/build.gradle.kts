@@ -1,3 +1,5 @@
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -35,7 +37,7 @@ val generateBrandLogo by tasks.registering {
     outputs.file(output)
     doLast {
         output.asFile.parentFile.mkdirs()
-        output.asFile.writeBytes(java.util.Base64.getDecoder().decode(source.readText().trim()))
+        output.asFile.writeBytes(Base64.getDecoder().decode(source.readText().trim()))
     }
 }
 
