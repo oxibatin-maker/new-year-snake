@@ -28,7 +28,7 @@ class AlarmService:Service(){
  private fun startAlarm(intent:Intent?){
   val store=intent?.getStringExtra("store_name")?:"Тест";val employee=intent?.getStringExtra("employee_name")?:"Проверка сигнала";val message=intent?.getStringExtra("alarm_message")?:"Тестовая тревога"
   val stop=PendingIntent.getService(this,2,Intent(this,AlarmService::class.java).setAction("STOP"),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-  val open=PendingIntent.getActivity(this,3,Intent(this,AlarmActivity::class.java).apply{putExtra("store_name",store);putExtra("employee_name",employee);putExtra("alarm_message",message)},PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+  val open=PendingIntent.getActivity(this,3,Intent(this,AlarmActivity::class.java).apply{putExtra("store_name",store);putExtra("employee_name",employee);putExtra("alarm_message",message);putExtra("shift_id",intent?.getStringExtra("shift_id"))},PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
   val n:Notification=NotificationCompat.Builder(this,channelId).setSmallIcon(android.R.drawable.ic_lock_idle_alarm).setContentTitle("ТРЕВОГА — $store").setContentText("$employee: $message").setPriority(NotificationCompat.PRIORITY_MAX).setCategory(NotificationCompat.CATEGORY_ALARM).setFullScreenIntent(open,true).setContentIntent(open).addAction(android.R.drawable.ic_media_pause,"Остановить",stop).setOngoing(true).build()
   startForeground(1,n)
   val saved=getSharedPreferences("alarm_settings",0).getString("ringtone_uri",null)?.let(Uri::parse)
