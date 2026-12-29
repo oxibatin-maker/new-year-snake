@@ -11,6 +11,9 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.text.InputType
+import android.text.method.HideReturnsTransformationMethod
+import android.text.method.PasswordTransformationMethod
+import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -27,6 +30,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var status:TextView
     private lateinit var email:EditText
     private lateinit var password:EditText
+    private lateinit var loginButton:Button
     private val soundPicker=registerForActivityResult(ActivityResultContracts.StartActivityForResult()){r->
         if(r.resultCode==RESULT_OK){val u=r.data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI);getSharedPreferences("alarm_settings",0).edit().putString("ringtone_uri",u?.toString()).apply();Toast.makeText(this,"Мелодия сохранена",0).show()}
     }
@@ -36,10 +40,17 @@ class MainActivity : ComponentActivity() {
         l.addView(TextView(this).apply{text="Smoking Shop\nКонтроль открытия";textSize=25f})
         status=TextView(this).apply{text="Войди в аккаунт администратора, чтобы загрузить смены.";textSize=16f;setPadding(0,20,0,20)};l.addView(status)
         email=EditText(this).apply{hint="Почта администратора";inputType=InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS;setSingleLine(true)}
-        password=EditText(this).apply{hint="Пароль";inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD;setSingleLine(true)}
+        password=EditText(this).apply{hint="Пароль";inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD;setSingleLine(true);importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_NO}
         l.addView(email);l.addView(password)
+        l.addView(Button(this).apply{text="Показать пароль";setOnClickListener{
+            val visible=password.transformationMethod !is HideReturnsTransformationMethod
+            password.transformationMethod=if(visible)HideReturnsTransformationMethod.getInstance() else PasswordTransformationMethod.getInstance()
+            text=if(visible)"Скрыть пароль" else "Показать пароль"
+            password.setSelection(password.text.length)
+        }})
         val p=getSharedPreferences("alarm_settings",0);email.setText(p.getString("user_email",""))
-        l.addView(Button(this).apply{text="Войти и подключить контроль";setOnClickListener{signIn()}})
+        loginButton=Button(this).apply{text="Войти и подключить контроль";setOnClickListener{signIn()}}
+        l.addView(loginButton)
         l.addView(Button(this).apply{text="Обновить расписание";setOnClickListener{loadSchedule()}})
         l.addView(Button(this).apply{text="Выбрать мелодию тревоги";setOnClickListener{chooseRingtone()}})
         l.addView(Button(this).apply{text="Тест тревоги через 10 секунд";setOnClickListener{scheduleTest()}})
@@ -51,8 +62,9 @@ class MainActivity : ComponentActivity() {
     private fun signIn(){
         val e=email.text.toString().trim();val pw=password.text.toString()
         if(e.isBlank()||pw.isBlank()){Toast.makeText(this,"Введи почту и пароль",1).show();return}
+        loginButton.isEnabled=false
         status.text="Подключаюсь к серверу…"
-        Thread{try{SupabaseApi.login(this,e,pw);runOnUiThread{password.text.clear();loadSchedule()}}catch(x:Exception){runOnUiThread{status.text="Не удалось войти: ${x.message}"}}}.start()
+        Thread{try{SupabaseApi.login(this,e,pw);runOnUiThread{loginButton.isEnabled=true;password.text.clear();loadSchedule()}}catch(x:Exception){runOnUiThread{loginButton.isEnabled=true;status.text="Не удалось войти: ${x.message}"}}}.start()
     }
     private fun loadSchedule(){
         status.text="Загружаю расписание…"
