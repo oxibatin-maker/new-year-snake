@@ -33,11 +33,12 @@ object SupabaseApi {
         val phone:String?, val isSubstitute:Boolean, val isActive:Boolean
     )
 
-    private fun request(method:String,path:String,body:JSONObject?=null,token:String?=null):String {
+    private fun request(method:String,path:String,body:JSONObject?=null,token:String?=null,prefer:String?=null):String {
         val c=URL(BASE_URL+path).openConnection() as HttpURLConnection
         c.requestMethod=method; c.connectTimeout=15000; c.readTimeout=15000
         c.setRequestProperty("apikey",API_KEY); c.setRequestProperty("Content-Type","application/json")
         if(token!=null)c.setRequestProperty("Authorization","Bearer $token")
+        if(prefer!=null)c.setRequestProperty("Prefer",prefer)
         if(body!=null){c.doOutput=true;c.outputStream.use{it.write(body.toString().toByteArray(Charsets.UTF_8))}}
         val code=c.responseCode; val stream=if(code in 200..299)c.inputStream else c.errorStream
         val response=stream?.bufferedReader()?.use{it.readText()}?:""; c.disconnect()
@@ -162,6 +163,25 @@ object SupabaseApi {
             out.add(StoreOpening(r.optString("work_date",""),r.optString("actual_employee_id",""),r.optString("confirmed_at","")))
         }
         return out
+    }
+    fun updateStoreOpening(context:Context,storeId:String,workDate:String,employeeId:String){
+        val t=token(context)
+        request("PATCH","/rest/v1/store_openings?store_id=eq.$storeId&work_date=eq.$workDate",JSONObject().put("actual_employee_id",employeeId),token=t)
+        val shifts=JSONArray(request("GET","/rest/v1/shift_assignments?select=id&store_id=eq.$storeId&shift_date=eq.$workDate",token=t))
+        if(shifts.length()>0){
+            val shiftId=shifts.getJSONObject(0).getString("id")
+            request("PATCH","/rest/v1/shift_assignments?id=eq.$shiftId",JSONObject().put("employee_id",employeeId),token=t)
+            request("POST","/rest/v1/shift_checkins?on_conflict=shift_id",JSONObject().put("shift_id",shiftId).put("confirmed_at",java.time.Instant.now().toString()),token=t,prefer="resolution=merge-duplicates,return=minimal")
+        }
+    }
+    fun deleteStoreOpening(context:Context,storeId:String,workDate:String){
+        val t=token(context)
+        val shifts=JSONArray(request("GET","/rest/v1/shift_assignments?select=id&store_id=eq.$storeId&shift_date=eq.$workDate",token=t))
+        for(i in 0 until shifts.length()){
+            val shiftId=shifts.getJSONObject(i).getString("id")
+            request("DELETE","/rest/v1/shift_checkins?shift_id=eq.$shiftId",token=t)
+        }
+        request("DELETE","/rest/v1/store_openings?store_id=eq.$storeId&work_date=eq.$workDate",token=t)
     }
     fun hasOpenedStoreToday(context:Context,storeId:String):Boolean{
         val day=LocalDate.now(ZoneId.of("Europe/Moscow")).toString()
