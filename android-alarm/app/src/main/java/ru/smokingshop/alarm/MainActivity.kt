@@ -51,13 +51,37 @@ class MainActivity : ComponentActivity() {
         val p=getSharedPreferences("alarm_settings",0);email.setText(p.getString("user_email",""))
         loginButton=Button(this).apply{text="Войти и подключить контроль";setOnClickListener{signIn()}}
         l.addView(loginButton)
+        l.addView(Button(this).apply{text="Сбросить / восстановить пароль";setOnClickListener{sendRecovery()}})
         l.addView(Button(this).apply{text="Обновить расписание";setOnClickListener{loadSchedule()}})
         l.addView(Button(this).apply{text="Выбрать мелодию тревоги";setOnClickListener{chooseRingtone()}})
         l.addView(Button(this).apply{text="Тест тревоги через 10 секунд";setOnClickListener{scheduleTest()}})
         l.addView(Button(this).apply{text="Остановить тревогу";setOnClickListener{stopService(Intent(this@MainActivity,AlarmService::class.java))}})
         l.addView(TextView(this).apply{text="\nКонтрольное время — через 20 минут после открытия. Разреши приложению работать без ограничений батареи Samsung.";textSize=14f})
         setContentView(l);requestPermissionsIfNeeded()
+        handleRecoveryLink(intent)
         if(p.getString("access_token",null)!=null)status.text="Аккаунт сохранён: ${p.getString("user_email","")}. Нажми «Обновить расписание»."
+    }
+    override fun onNewIntent(intent:Intent){super.onNewIntent(intent);setIntent(intent);handleRecoveryLink(intent)}
+    private fun sendRecovery(){
+        val e=email.text.toString().trim()
+        if(e.isBlank()){Toast.makeText(this,"Сначала укажи почту администратора",Toast.LENGTH_LONG).show();return}
+        status.text="Отправляю письмо для восстановления…"
+        Thread{try{SupabaseApi.sendPasswordRecovery(e);runOnUiThread{status.text="Письмо отправлено. Открой ссылку в письме на этом телефоне."}}catch(x:Exception){runOnUiThread{status.text="Не удалось отправить письмо: ${x.message}"}}}.start()
+    }
+    private fun handleRecoveryLink(i:Intent?){
+        val data=i?.data?:return
+        if(data.scheme!="smokingshop"||data.host!="auth")return
+        val values=(data.fragment?:"").split("&").mapNotNull{part->val p=part.split("=",limit=2);if(p.size==2)p[0] to Uri.decode(p[1]) else null}.toMap()
+        val access=values["access_token"]
+        if(values["type"]!="recovery"||access.isNullOrBlank()){status.text="Ссылка восстановления неполная или устарела. Запроси новое письмо.";return}
+        val field=EditText(this).apply{hint="Новый пароль";inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD}
+        AlertDialog.Builder(this).setTitle("Новый пароль").setMessage("Придумай новый пароль для администратора.").setView(field)
+            .setNegativeButton("Отмена",null).setPositiveButton("Сохранить"){_,_->val pw=field.text.toString()
+                if(pw.length<6){status.text="Пароль должен содержать не менее 6 символов.";return@setPositiveButton}
+                status.text="Сохраняю новый пароль…"
+                Thread{try{SupabaseApi.updatePassword(access,pw);runOnUiThread{status.text="Пароль успешно изменён. Теперь войди с новым паролем.";password.setText("");getSharedPreferences("alarm_settings",0).edit().clear().apply()}}catch(x:Exception){runOnUiThread{status.text="Не удалось изменить пароль: ${x.message}"}}}.start()
+            }.show()
+        i.data=null
     }
     private fun signIn(){
         val e=email.text.toString().trim();val pw=password.text.toString()
