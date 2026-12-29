@@ -26,6 +26,7 @@ object SupabaseApi {
         val id:String, val name:String, val openingWeekday:String,
         val openingWeekend:String, val timezone:String
     )
+    data class Profile(val role:String,val employeeId:String,val employeeName:String,val isSubstitute:Boolean)
     data class Employee(
         val id:String, val fullName:String, val email:String,
         val phone:String?, val isSubstitute:Boolean, val isActive:Boolean
@@ -108,6 +109,35 @@ object SupabaseApi {
     }
     fun setEmployeeActive(context:Context,id:String,active:Boolean){
         request("PATCH","/rest/v1/employees?id=eq.$id",JSONObject().put("is_active",active),token(context))
+    }
+    fun loadMyProfile(context:Context):Profile{
+        val t=token(context)
+        val auth=JSONObject(request("GET","/auth/v1/user",token=t))
+        val uid=auth.getString("id")
+        val rows=JSONArray(request("GET","/rest/v1/profiles?select=role,employee_id&user_id=eq.$uid",token=t))
+        if(rows.length()==0)throw IllegalStateException("Для аккаунта не найдена карточка сотрудника")
+        val p=rows.getJSONObject(0);val role=p.optString("role","employee");val employeeId=p.optString("employee_id","")
+        if(employeeId.isBlank())throw IllegalStateException("Аккаунт не привязан к сотруднику")
+        val er=JSONArray(request("GET","/rest/v1/employees?select=full_name,is_substitute,is_active&id=eq.$employeeId",token=t))
+        if(er.length()==0||!er.getJSONObject(0).optBoolean("is_active",false))throw IllegalStateException("Карточка сотрудника отключена или не найдена")
+        val e=er.getJSONObject(0)
+        return Profile(role,employeeId,e.optString("full_name","Сотрудник"),e.optBoolean("is_substitute",false))
+    }
+    fun loadMyStores(context:Context,profile:Profile):List<Store>{
+        if(profile.isSubstitute)return loadStores(context)
+        val rows=JSONArray(request("GET","/rest/v1/employee_stores?select=store_id&employee_id=eq.${profile.employeeId}",token=token(context)))
+        val ids=mutableSetOf<String>();for(i in 0 until rows.length())ids.add(rows.getJSONObject(i).getString("store_id"))
+        return loadStores(context).filter{ids.contains(it.id)}
+    }
+    fun hasOpenedStoreToday(context:Context,storeId:String):Boolean{
+        val day=LocalDate.now(ZoneId.of("Europe/Moscow")).toString()
+        val rows=JSONArray(request("GET","/rest/v1/store_openings?select=id&store_id=eq.$storeId&work_date=eq.$day",token=token(context)))
+        return rows.length()>0
+    }
+    fun openStore(context:Context,storeId:String,profile:Profile){
+        val day=LocalDate.now(ZoneId.of("Europe/Moscow")).toString()
+        val body=JSONObject().put("store_id",storeId).put("work_date",day).put("actual_employee_id",profile.employeeId)
+        request("POST","/rest/v1/store_openings",body,token(context))
     }
     fun alarmTimeMillis(s:Shift):Long{
         val d=LocalDate.parse(s.date);val raw=if(d.dayOfWeek.value>=6)s.openingWeekend else s.openingWeekday
