@@ -15,7 +15,21 @@ object SupabaseApi {
     const val BASE_URL = "https://uuqvcgckmqyirxakqsaa.supabase.co"
     const val API_KEY = "sb_publishable_3zPPh9uHAQqWtRKyV9MpSQ_HJuxhsnP"
     private const val PREFS = "alarm_settings"
-    data class Shift(val id:String,val store:String,val employee:String,val date:String,val openingWeekday:String,val openingWeekend:String,val timezone:String)
+
+    data class Shift(
+        val id:String, val store:String, val employee:String, val date:String,
+        val openingWeekday:String, val openingWeekend:String, val timezone:String,
+        val storeId:String="", val employeeId:String="", val notes:String?=null,
+        val confirmedAt:String?=null
+    )
+    data class Store(
+        val id:String, val name:String, val openingWeekday:String,
+        val openingWeekend:String, val timezone:String
+    )
+    data class Employee(
+        val id:String, val fullName:String, val email:String,
+        val phone:String?, val isSubstitute:Boolean, val isActive:Boolean
+    )
 
     private fun request(method:String,path:String,body:JSONObject?=null,token:String?=null):String {
         val c=URL(BASE_URL+path).openConnection() as HttpURLConnection
@@ -47,17 +61,53 @@ object SupabaseApi {
         p.edit().putString("access_token",r.getString("access_token")).putString("refresh_token",r.getString("refresh_token")).putLong("token_expires_at",System.currentTimeMillis()+r.optLong("expires_in",3600)*1000L).apply()
         return r.getString("access_token")
     }
-    fun loadShifts(context:Context):List<Shift>{
-        val today=LocalDate.now(ZoneId.of("Europe/Moscow")); val end=today.plusDays(14)
-        val path="/rest/v1/shift_assignments?select=id,shift_date,stores(name,opening_time_weekday,opening_time_weekend,timezone),employees(full_name),shift_checkins(confirmed_at)&shift_date=gte.$today&shift_date=lte.$end&order=shift_date.asc"
+    fun loadStores(context:Context):List<Store>{
+        val rows=JSONArray(request("GET","/rest/v1/stores?select=id,name,opening_time_weekday,opening_time_weekend,timezone,is_active&is_active=eq.true&order=name.asc",token=token(context)))
+        val out=mutableListOf<Store>()
+        for(i in 0 until rows.length()){val r=rows.getJSONObject(i);out.add(Store(r.getString("id"),r.optString("name","Магазин"),r.optString("opening_time_weekday","09:00:00"),r.optString("opening_time_weekend","09:00:00"),r.optString("timezone","Europe/Moscow")))}
+        return out
+    }
+    fun loadEmployees(context:Context):List<Employee>{
+        val rows=JSONArray(request("GET","/rest/v1/employees?select=id,full_name,email,phone,is_substitute,is_active&order=full_name.asc",token=token(context)))
+        val out=mutableListOf<Employee>()
+        for(i in 0 until rows.length()){val r=rows.getJSONObject(i);out.add(Employee(r.getString("id"),r.optString("full_name","Сотрудник"),r.optString("email",""),r.optString("phone",null),r.optBoolean("is_substitute",false),r.optBoolean("is_active",true)))}
+        return out
+    }
+    fun loadShifts(context:Context,fromDate:String?=null,toDate:String?=null):List<Shift>{
+        val today=LocalDate.now(ZoneId.of("Europe/Moscow"))
+        val from=fromDate?:today.toString();val to=toDate?:today.plusDays(14).toString()
+        val path="/rest/v1/shift_assignments?select=id,store_id,employee_id,shift_date,notes,stores(name,opening_time_weekday,opening_time_weekend,timezone),employees(full_name),shift_checkins(confirmed_at)&shift_date=gte.$from&shift_date=lte.$to&order=shift_date.asc"
         val rows=JSONArray(request("GET",path,token=token(context))); val out=mutableListOf<Shift>()
-        for(i in 0 until rows.length()){val r=rows.getJSONObject(i);val s=r.optJSONObject("stores")?:continue;val e=r.optJSONObject("employees")?:continue
-            out.add(Shift(r.getString("id"),s.optString("name","Магазин"),e.optString("full_name","Сотрудник"),r.getString("shift_date"),s.optString("opening_time_weekday","09:00:00"),s.optString("opening_time_weekend","09:00:00"),s.optString("timezone","Europe/Moscow")))}
+        for(i in 0 until rows.length()){
+            val r=rows.getJSONObject(i);val s=r.optJSONObject("stores")?:continue;val e=r.optJSONObject("employees")?:continue
+            val checkins=r.optJSONArray("shift_checkins")
+            val confirmed=if(checkins!=null&&checkins.length()>0)checkins.optJSONObject(0)?.optString("confirmed_at")?.takeIf{!it.isNullOrBlank()} else null
+            out.add(Shift(r.getString("id"),s.optString("name","Магазин"),e.optString("full_name","Сотрудник"),r.getString("shift_date"),s.optString("opening_time_weekday","09:00:00"),s.optString("opening_time_weekend","09:00:00"),s.optString("timezone","Europe/Moscow"),r.optString("store_id",""),r.optString("employee_id",""),r.optString("notes",null),confirmed))
+        }
         return out
     }
     fun isCheckinMissing(context:Context,id:String):Boolean{
         val q=URLEncoder.encode(id,"UTF-8")
         return JSONArray(request("GET","/rest/v1/shift_checkins?select=id&shift_id=eq.$q",token=token(context))).length()==0
+    }
+    fun createShift(context:Context,storeId:String,employeeId:String,date:String,notes:String?){
+        val body=JSONObject().put("store_id",storeId).put("employee_id",employeeId).put("shift_date",date)
+        if(!notes.isNullOrBlank())body.put("notes",notes)
+        request("POST","/rest/v1/shift_assignments",body,token(context))
+    }
+    fun replaceShiftEmployee(context:Context,shiftId:String,employeeId:String){
+        request("PATCH","/rest/v1/shift_assignments?id=eq.$shiftId",JSONObject().put("employee_id",employeeId),token(context))
+    }
+    fun deleteShift(context:Context,shiftId:String){
+        request("DELETE","/rest/v1/shift_assignments?id=eq.$shiftId",token=token(context))
+    }
+    fun addEmployee(context:Context,fullName:String,email:String,phone:String?,isSubstitute:Boolean){
+        val body=JSONObject().put("full_name",fullName).put("email",email).put("is_substitute",isSubstitute)
+        if(!phone.isNullOrBlank())body.put("phone",phone)
+        request("POST","/rest/v1/employees",body,token(context))
+    }
+    fun setEmployeeActive(context:Context,id:String,active:Boolean){
+        request("PATCH","/rest/v1/employees?id=eq.$id",JSONObject().put("is_active",active),token(context))
     }
     fun alarmTimeMillis(s:Shift):Long{
         val d=LocalDate.parse(s.date);val raw=if(d.dayOfWeek.value>=6)s.openingWeekend else s.openingWeekday
