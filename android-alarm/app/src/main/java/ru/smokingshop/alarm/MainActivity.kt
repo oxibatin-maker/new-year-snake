@@ -271,7 +271,8 @@ class MainActivity : ComponentActivity() {
     private fun renderDashboard() {
         prepareRoot()
         val header = panel()
-        header.addView(label("♛  SMOKING SHOP", 12f, gold, true))
+        header.addView(brandMark(54))
+        header.addView(label("SMOKING SHOP", 12f, gold, true))
         header.addView(label("Панель руководителя", 24f, cream, true))
         header.addView(label(getSharedPreferences("alarm_settings", 0).getString("user_email", "") ?: "", 12f, muted))
         header.addView(button("Выйти из аккаунта") {
