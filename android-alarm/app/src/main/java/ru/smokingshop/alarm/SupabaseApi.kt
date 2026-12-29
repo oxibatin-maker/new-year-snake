@@ -132,10 +132,26 @@ object SupabaseApi {
         return Profile(role,employeeId,e.optString("full_name","Сотрудник"),e.optBoolean("is_substitute",false))
     }
     fun loadMyStores(context:Context,profile:Profile):List<Store>{
-        if(profile.role=="admin" || profile.role=="manager" || profile.isSubstitute)return loadStores(context)
+        if(profile.role=="admin" || profile.role=="manager")return loadStores(context)
         val rows=JSONArray(request("GET","/rest/v1/employee_stores?select=store_id&employee_id=eq.${profile.employeeId}",token=token(context)))
         val ids=mutableSetOf<String>();for(i in 0 until rows.length())ids.add(rows.getJSONObject(i).getString("store_id"))
         return loadStores(context).filter{ids.contains(it.id)}
+    }
+    fun loadStoreEmployees(context:Context,storeId:String):List<Employee>{
+        val rows=JSONArray(request("GET","/rest/v1/employee_stores?select=employee_id,employees(id,full_name,email,phone,is_substitute,is_active)&store_id=eq.$storeId",token=token(context)))
+        val out=mutableListOf<Employee>()
+        for(i in 0 until rows.length()){
+            val row=rows.getJSONObject(i)
+            val e=row.optJSONObject("employees")?:continue
+            out.add(Employee(e.optString("id",row.optString("employee_id")),e.optString("full_name","Сотрудник"),e.optString("email",""),e.optString("phone",null),e.optBoolean("is_substitute",false),e.optBoolean("is_active",true)))
+        }
+        return out
+    }
+    fun linkEmployeeToStore(context:Context,employeeId:String,storeId:String){
+        request("POST","/rest/v1/employee_stores",JSONObject().put("employee_id",employeeId).put("store_id",storeId),token=token(context))
+    }
+    fun unlinkEmployeeFromStore(context:Context,employeeId:String,storeId:String){
+        request("DELETE","/rest/v1/employee_stores?employee_id=eq.$employeeId&store_id=eq.$storeId",token=token(context))
     }
     fun hasOpenedStoreToday(context:Context,storeId:String):Boolean{
         val day=LocalDate.now(ZoneId.of("Europe/Moscow")).toString()
