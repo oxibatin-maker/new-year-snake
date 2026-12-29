@@ -65,8 +65,7 @@ class MainActivity : ComponentActivity() {
         val recovery = handleRecoveryLink(intent)
         val prefs = getSharedPreferences("alarm_settings", 0)
         if (!recovery && prefs.getString("access_token", null) != null) {
-            renderDashboard()
-            refreshDashboard()
+            openAfterLogin()
         }
     }
 
@@ -577,11 +576,7 @@ class MainActivity : ComponentActivity() {
         Thread {
             try {
                 SupabaseApi.login(this, e, pw)
-                runOnUiThread {
-                    activeSection = "overview"
-                    renderDashboard()
-                    refreshDashboard()
-                }
+                openAfterLogin()
             } catch (x: Exception) {
                 runOnUiThread { status.text = "Не удалось войти: ${x.message}" }
             }
