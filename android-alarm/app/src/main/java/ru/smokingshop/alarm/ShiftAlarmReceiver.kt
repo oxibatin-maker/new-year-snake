@@ -12,7 +12,7 @@ class ShiftAlarmReceiver:BroadcastReceiver(){
    try{
     val id=intent?.getStringExtra("shift_id")?:return@Thread
     if(SupabaseApi.isCheckinMissing(context,id)){
-     val alarm=Intent(context,AlarmService::class.java).apply{putExtra("store_name",intent.getStringExtra("store_name")?:"Магазин");putExtra("employee_name",intent.getStringExtra("employee_name")?:"Сотрудник");putExtra("alarm_message","Не подтверждено открытие через 20 минут")}
+     val alarm=Intent(context,AlarmService::class.java).apply{putExtra("store_name",intent.getStringExtra("store_name")?:"Магазин");putExtra("employee_name",intent.getStringExtra("employee_name")?:"Сотрудник");putExtra("alarm_message","Не подтверждено открытие через 20 минут");putExtra("shift_id",id)}
      ContextCompat.startForegroundService(context,alarm)
     }
    }catch(e:Exception){
