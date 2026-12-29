@@ -235,8 +235,8 @@ class MainActivity : ComponentActivity() {
                 employees = newEmployees
                 monthShifts = newMonthShifts
                 runOnUiThread {
-                    status.text = "Данные синхронизированы с сайтом."
                     renderDashboard()
+                    status.text = "Данные синхронизированы с сайтом."
                 }
             } catch (e: Exception) {
                 runOnUiThread { status.text = "Не удалось обновить данные: ${e.message}" }
@@ -488,7 +488,7 @@ class MainActivity : ComponentActivity() {
                 val newShifts = SupabaseApi.loadShifts(this, start, end)
                 scheduleShiftAlarms(SupabaseApi.loadShifts(this))
                 stores = newStores; employees = newEmployees; monthShifts = newShifts
-                runOnUiThread { status.text = "Изменения сохранены и синхронизированы."; renderDashboard() }
+                runOnUiThread { renderDashboard(); status.text = "Изменения сохранены и синхронизированы." }
             } catch (e: Exception) {
                 runOnUiThread { status.text = "Не удалось выполнить действие: ${e.message}" }
             }
