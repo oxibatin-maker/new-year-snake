@@ -20,7 +20,7 @@ object SupabaseApi {
         val id:String, val store:String, val employee:String, val date:String,
         val openingWeekday:String, val openingWeekend:String, val timezone:String,
         val storeId:String="", val employeeId:String="", val notes:String?=null,
-        val confirmedAt:String?=null
+        val confirmedAt:String?=null, val manuallyCorrected:Boolean=false
     )
     data class Store(
         val id:String, val name:String, val openingWeekday:String,
@@ -76,16 +76,25 @@ object SupabaseApi {
         for(i in 0 until rows.length()){val r=rows.getJSONObject(i);out.add(Employee(r.getString("id"),r.optString("full_name","Сотрудник"),r.optString("email",""),r.optString("phone",null),r.optBoolean("is_substitute",false),r.optBoolean("is_active",true)))}
         return out
     }
-    fun loadShifts(context:Context,fromDate:String?=null,toDate:String?=null):List<Shift>{
+    fun loadShifts(context:Context,fromDate:String?=null,toDate:String?=null,employeeId:String?=null):List<Shift>{
         val today=LocalDate.now(ZoneId.of("Europe/Moscow"))
         val from=fromDate?:today.toString();val to=toDate?:today.plusDays(14).toString()
-        val path="/rest/v1/shift_assignments?select=id,store_id,employee_id,shift_date,notes,stores(name,opening_time_weekday,opening_time_weekend,timezone),employees(full_name),shift_checkins(confirmed_at)&shift_date=gte.$from&shift_date=lte.$to&order=shift_date.asc"
+        val employeeFilter = if (employeeId.isNullOrBlank()) "" else "&employee_id=eq.$employeeId"
+        val path="/rest/v1/shift_assignments?select=id,store_id,employee_id,shift_date,notes,stores(name,opening_time_weekday,opening_time_weekend,timezone),employees(full_name),shift_checkins(confirmed_at)&shift_date=gte.$from&shift_date=lte.$to$employeeFilter&order=shift_date.asc"
         val rows=JSONArray(request("GET",path,token=token(context))); val out=mutableListOf<Shift>()
+        val shiftIds = (0 until rows.length()).map { rows.getJSONObject(it).getString("id") }
+        val correctedIds = mutableSetOf<String>()
+        if (shiftIds.isNotEmpty()) {
+            val inList = shiftIds.joinToString(",")
+            val overrides = JSONArray(request("GET","/rest/v1/shift_status_overrides?select=shift_id,status&shift_id=in.($inList)&status=eq.on_time",token=token(context)))
+            for (i in 0 until overrides.length()) correctedIds.add(overrides.getJSONObject(i).getString("shift_id"))
+        }
         for(i in 0 until rows.length()){
             val r=rows.getJSONObject(i);val s=r.optJSONObject("stores")?:continue;val e=r.optJSONObject("employees")?:continue
             val checkins=r.optJSONArray("shift_checkins")
             val confirmed=if(checkins!=null&&checkins.length()>0)checkins.optJSONObject(0)?.optString("confirmed_at")?.takeIf{!it.isNullOrBlank()} else null
-            out.add(Shift(r.getString("id"),s.optString("name","Магазин"),e.optString("full_name","Сотрудник"),r.getString("shift_date"),s.optString("opening_time_weekday","09:00:00"),s.optString("opening_time_weekend","09:00:00"),s.optString("timezone","Europe/Moscow"),r.optString("store_id",""),r.optString("employee_id",""),r.optString("notes",null),confirmed))
+            val id=r.getString("id")
+            out.add(Shift(id,s.optString("name","Магазин"),e.optString("full_name","Сотрудник"),r.getString("shift_date"),s.optString("opening_time_weekday","09:00:00"),s.optString("opening_time_weekend","09:00:00"),s.optString("timezone","Europe/Moscow"),r.optString("store_id",""),r.optString("employee_id",""),r.optString("notes",null),confirmed,correctedIds.contains(id)))
         }
         return out
     }
