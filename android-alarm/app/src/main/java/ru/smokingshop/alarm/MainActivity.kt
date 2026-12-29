@@ -23,6 +23,7 @@ import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ImageView
 import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
@@ -49,9 +50,9 @@ class MainActivity : ComponentActivity() {
     private var selectedEmployeeId: String? = null
     private var selectedStoreId: String? = null
 
-    private val gold = Color.rgb(224, 181, 67)
-    private val cream = Color.rgb(246, 239, 218)
-    private val muted = Color.rgb(177, 166, 142)
+    private val gold = Color.rgb(205, 174, 108)
+    private val cream = Color.rgb(244, 238, 224)
+    private val muted = Color.rgb(166, 157, 139)
 
     private val soundPicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         if (r.resultCode == RESULT_OK) {
@@ -88,7 +89,7 @@ class MainActivity : ComponentActivity() {
             setPadding(dp(18), dp(20), dp(18), dp(28))
         }
         scroll.addView(content)
-        scroll.setBackgroundColor(Color.rgb(9, 9, 9))
+        scroll.setBackground(GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.rgb(24, 21, 17), Color.rgb(7, 7, 7), Color.rgb(10, 10, 9))))
         setContentView(scroll)
     }
 
@@ -97,9 +98,9 @@ class MainActivity : ComponentActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(15), dp(16), dp(15))
             background = GradientDrawable().apply {
-                setColor(Color.rgb(25, 22, 16))
-                setStroke(dp(1), Color.rgb(91, 70, 29))
-                cornerRadius = dp(15).toFloat()
+                setColor(Color.rgb(20, 19, 16))
+                setStroke(dp(1), Color.rgb(83, 69, 43))
+                cornerRadius = dp(19).toFloat()
             }
         }
         val params = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) }
@@ -125,8 +126,8 @@ class MainActivity : ComponentActivity() {
             setTextColor(if (primary) Color.rgb(30, 23, 8) else Color.rgb(245, 220, 151))
             background = GradientDrawable().apply {
                 cornerRadius = dp(10).toFloat()
-                setColor(if (primary) Color.rgb(218, 171, 53) else Color.rgb(37, 31, 19))
-                setStroke(dp(1), if (primary) Color.rgb(218, 171, 53) else Color.rgb(112, 84, 34))
+                setColor(if (primary) Color.rgb(205, 174, 108) else Color.rgb(30, 28, 23))
+                setStroke(dp(1), if (primary) Color.rgb(205, 174, 108) else Color.rgb(91, 77, 49))
             }
             setPadding(dp(10), dp(4), dp(10), dp(4))
             setOnClickListener { action() }
@@ -155,16 +156,26 @@ class MainActivity : ComponentActivity() {
             setPadding(dp(12), dp(8), dp(12), dp(8))
             background = GradientDrawable().apply {
                 cornerRadius = dp(8).toFloat()
-                setColor(Color.rgb(10, 10, 9))
-                setStroke(dp(1), Color.rgb(103, 79, 34))
+                setColor(Color.rgb(9, 9, 8))
+                setStroke(dp(1), Color.rgb(86, 73, 48))
             }
+        }
+
+    private fun brandMark(sizeDp: Int = 64): ImageView =
+        ImageView(this).apply {
+            setImageResource(R.drawable.brand_logo)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)).apply {
+                bottomMargin = dp(8)
+                gravity = android.view.Gravity.CENTER_HORIZONTAL
+            }
+            contentDescription = "Логотип Smoking Shop"
         }
 
     private fun renderLogin() {
         prepareRoot()
         val box = panel()
-        val crown = label("♛", 42f, gold, true).apply { gravity = android.view.Gravity.CENTER }
-        box.addView(crown)
+        box.addView(brandMark(112))
         box.addView(label("SMOKING SHOP · ЯРОСЛАВЛЬ", 11f, gold, true).apply { gravity = android.view.Gravity.CENTER })
         box.addView(label("Контроль смен", 26f, cream, true).apply { gravity = android.view.Gravity.CENTER })
         box.addView(label("Вход сотрудника или руководителя", 14f, muted).apply { gravity = android.view.Gravity.CENTER })
@@ -206,7 +217,8 @@ class MainActivity : ComponentActivity() {
     private fun renderEmployeeHome(allowed: List<SupabaseApi.Store>) {
         prepareRoot()
         val header = panel()
-        header.addView(label("♛  SMOKING SHOP", 12f, gold, true))
+        header.addView(brandMark(54))
+        header.addView(label("SMOKING SHOP", 12f, gold, true))
         header.addView(label("Моя смена", 24f, cream, true))
         header.addView(label(currentProfile?.employeeName ?: "", 14f, muted))
         header.addView(button("Выйти из аккаунта") {
