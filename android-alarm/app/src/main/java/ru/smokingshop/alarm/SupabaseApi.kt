@@ -89,7 +89,15 @@ object SupabaseApi {
     }
     fun isCheckinMissing(context:Context,id:String):Boolean{
         val q=URLEncoder.encode(id,"UTF-8")
-        return JSONArray(request("GET","/rest/v1/shift_checkins?select=id&shift_id=eq.$q",token=token(context))).length()==0
+        val t=token(context)
+        val checked=JSONArray(request("GET","/rest/v1/shift_checkins?select=id&shift_id=eq.$q",token=t)).length()>0
+        if(checked)return false
+        val ack=JSONArray(request("GET","/rest/v1/shift_alert_acknowledgements?select=shift_id&shift_id=eq.$q",token=t)).length()>0
+        return !ack
+    }
+    fun acknowledgeAlert(context:Context,shiftId:String,profile:Profile){
+        val body=JSONObject().put("shift_id",shiftId).put("acknowledged_by",profile.employeeId)
+        request("POST","/rest/v1/shift_alert_acknowledgements",body,token=token(context))
     }
     fun createShift(context:Context,storeId:String,employeeId:String,date:String,notes:String?){
         val body=JSONObject().put("store_id",storeId).put("employee_id",employeeId).put("shift_date",date)
@@ -124,7 +132,7 @@ object SupabaseApi {
         return Profile(role,employeeId,e.optString("full_name","Сотрудник"),e.optBoolean("is_substitute",false))
     }
     fun loadMyStores(context:Context,profile:Profile):List<Store>{
-        if(profile.isSubstitute)return loadStores(context)
+        if(profile.role=="admin" || profile.role=="manager" || profile.isSubstitute)return loadStores(context)
         val rows=JSONArray(request("GET","/rest/v1/employee_stores?select=store_id&employee_id=eq.${profile.employeeId}",token=token(context)))
         val ids=mutableSetOf<String>();for(i in 0 until rows.length())ids.add(rows.getJSONObject(i).getString("store_id"))
         return loadStores(context).filter{ids.contains(it.id)}
