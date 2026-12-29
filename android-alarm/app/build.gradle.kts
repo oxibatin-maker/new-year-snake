@@ -26,3 +26,19 @@ android {
         jvmTarget = "17"
     }
 }
+
+
+val generateBrandLogo by tasks.registering {
+    val source = rootProject.file("brand-logo.b64")
+    val output = layout.projectDirectory.file("src/main/res/drawable-nodpi/brand_logo.webp")
+    inputs.file(source)
+    outputs.file(output)
+    doLast {
+        output.asFile.parentFile.mkdirs()
+        output.asFile.writeBytes(java.util.Base64.getDecoder().decode(source.readText().trim()))
+    }
+}
+
+tasks.named("preBuild").configure {
+    dependsOn(generateBrandLogo)
+}
