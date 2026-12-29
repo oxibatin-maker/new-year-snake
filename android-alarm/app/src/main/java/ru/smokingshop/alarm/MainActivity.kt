@@ -183,6 +183,77 @@ class MainActivity : ComponentActivity() {
         box.addView(status)
     }
 
+    private fun openAfterLogin() {
+        status.text = "Проверяю доступ…"
+        Thread {
+            try {
+                val profile = SupabaseApi.loadMyProfile(this)
+                currentProfile = profile
+                if (profile.role == "admin" || profile.role == "manager") {
+                    runOnUiThread { activeSection = "overview"; renderDashboard(); refreshDashboard() }
+                } else {
+                    val allowed = SupabaseApi.loadMyStores(this, profile)
+                    runOnUiThread { renderEmployeeHome(allowed) }
+                }
+            } catch (e: Exception) {
+                runOnUiThread { renderLogin(); status.text = "Не удалось открыть аккаунт: " + e.message }
+            }
+        }.start()
+    }
+
+    private fun renderEmployeeHome(allowed: List<SupabaseApi.Store>) {
+        prepareRoot()
+        val header = panel()
+        header.addView(label("♛  SMOKING SHOP", 12f, gold, true))
+        header.addView(label("Моя смена", 24f, cream, true))
+        header.addView(label(currentProfile?.employeeName ?: "", 14f, muted))
+        header.addView(button("Выйти из аккаунта") {
+            getSharedPreferences("alarm_settings", 0).edit().clear().apply()
+            currentProfile = null
+            renderLogin()
+        })
+        val p = panel("Мои магазины")
+        p.addView(label("Выбери магазин, в котором сегодня работаешь, и нажми кнопку открытия смены.", 13f, muted))
+        if (allowed.isEmpty()) {
+            p.addView(label("Тебе пока не назначен магазин. Обратись к руководителю.", 14f, gold))
+            return
+        }
+        val day = LocalDate.now(ZoneId.of("Europe/Moscow"))
+        allowed.forEach { store ->
+            val card = panel()
+            card.addView(label(store.name, 18f, cream, true))
+            val opening = if (day.dayOfWeek.value >= 6) store.openingWeekend else store.openingWeekday
+            card.addView(label("Открытие · " + opening.take(5), 13f, muted))
+            val openButton = button("Проверяю статус…", true) {}
+            openButton.isEnabled = false
+            card.addView(openButton)
+            Thread {
+                try {
+                    val opened = SupabaseApi.hasOpenedStoreToday(this, store.id)
+                    runOnUiThread {
+                        openButton.text = if (opened) "Смена уже открыта" else "Открыть смену"
+                        openButton.isEnabled = !opened
+                        openButton.setOnClickListener {
+                            openButton.isEnabled = false
+                            openButton.text = "Сохраняю…"
+                            Thread {
+                                try {
+                                    val profile = currentProfile ?: throw IllegalStateException("Нужно войти заново")
+                                    SupabaseApi.openStore(this, store.id, profile)
+                                    runOnUiThread { openButton.text = "Смена открыта"; Toast.makeText(this, "Смена открыта. Запись сохранена.", Toast.LENGTH_LONG).show() }
+                                } catch (e: Exception) {
+                                    runOnUiThread { openButton.text = "Открыть смену"; openButton.isEnabled = true; Toast.makeText(this, "Не удалось открыть смену: " + e.message, Toast.LENGTH_LONG).show() }
+                                }
+                            }.start()
+                        }
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread { openButton.text = "Ошибка проверки"; openButton.isEnabled = false }
+                }
+            }.start()
+        }
+    }
+
     private fun renderDashboard() {
         prepareRoot()
         val header = panel()
