@@ -667,6 +667,25 @@ class MainActivity : ComponentActivity() {
                 runOnUiThread { staffPanel.removeAllViews(); staffPanel.addView(label("Не удалось загрузить доступы: ${e.message}", 13f, Color.RED)) }
             }
         }.start()
+        val historyPanel = panel("Последние открытия магазина")
+        historyPanel.addView(label("Загружаю историю…", 13f, muted))
+        Thread {
+            try {
+                val openings = SupabaseApi.loadStoreOpenings(this, store.id)
+                runOnUiThread {
+                    historyPanel.removeAllViews()
+                    if (openings.isEmpty()) historyPanel.addView(label("Открытий пока нет.", 13f, muted))
+                    openings.forEach { opening ->
+                        val person = employees.firstOrNull { it.id == opening.actualEmployeeId }?.fullName ?: "Сотрудник"
+                        val date = try { LocalDate.parse(opening.workDate).format(DateTimeFormatter.ofPattern("dd.MM.yyyy")) } catch (_: Exception) { opening.workDate }
+                        val time = try { java.time.Instant.parse(opening.confirmedAt).atZone(ZoneId.of("Europe/Moscow")).format(DateTimeFormatter.ofPattern("HH:mm")) } catch (_: Exception) { "—" }
+                        historyPanel.addView(label("$date · $person · $time", 13f, cream))
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread { historyPanel.removeAllViews(); historyPanel.addView(label("Не удалось загрузить историю: ${e.message}", 13f, Color.RED)) }
+            }
+        }.start()
         renderDetailCalendar("Календарь смен магазина", shifts, false)
     }
 
