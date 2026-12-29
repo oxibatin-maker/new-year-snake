@@ -358,7 +358,8 @@ class MainActivity : ComponentActivity() {
         val employeeSpinner = Spinner(this)
         employeeSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, activeEmployees.map { it.fullName + if (it.isSubstitute) " · подмена" else "" })
         var chosenDate = LocalDate.now(ZoneId.of("Europe/Moscow"))
-        val dateButton = button("Дата: ${chosenDate.format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))}") {
+        lateinit var dateButton: Button
+        dateButton = button("Дата: ${chosenDate.format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))}") {
             DatePickerDialog(this, { _, y, m, d ->
                 chosenDate = LocalDate.of(y, m + 1, d)
                 dateButtonText(dateButton, chosenDate)
