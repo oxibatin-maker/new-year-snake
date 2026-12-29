@@ -29,6 +29,7 @@ import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.core.view.WindowCompat
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -64,6 +65,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, true)
+        window.statusBarColor = Color.rgb(10, 9, 7)
+        window.navigationBarColor = Color.rgb(10, 9, 7)
         requestPermissionsIfNeeded()
         renderLogin()
         val recovery = handleRecoveryLink(intent)
@@ -207,7 +211,10 @@ class MainActivity : ComponentActivity() {
                     runOnUiThread { activeSection = "overview"; renderDashboard(); refreshDashboard() }
                 } else {
                     val allowed = SupabaseApi.loadMyStores(this, profile)
-                    runOnUiThread { renderEmployeeHome(allowed) }
+                    val today = LocalDate.now(ZoneId.of("Europe/Moscow"))
+                    val calendarShifts = SupabaseApi.loadShifts(this, today.toString(), today.plusDays(30).toString(), profile.employeeId)
+                    val statsShifts = SupabaseApi.loadShifts(this, today.minusMonths(12).toString(), today.toString(), profile.employeeId)
+                    runOnUiThread { renderEmployeeHome(allowed, calendarShifts, statsShifts) }
                 }
             } catch (e: Exception) {
                 runOnUiThread { renderLogin(); status.text = "Не удалось открыть аккаунт: " + e.message }
@@ -215,58 +222,169 @@ class MainActivity : ComponentActivity() {
         }.start()
     }
 
-    private fun renderEmployeeHome(allowed: List<SupabaseApi.Store>) {
+    private fun renderEmployeeHome(
+        allowed: List<SupabaseApi.Store>,
+        calendarShifts: List<SupabaseApi.Shift>,
+        statsShifts: List<SupabaseApi.Shift>
+    ) {
         prepareRoot()
+        val today = LocalDate.now(ZoneId.of("Europe/Moscow"))
         val header = panel()
-        header.addView(brandMark(54))
+        header.addView(brandMark(64))
         header.addView(label("SMOKING SHOP", 12f, gold, true))
-        header.addView(label("Моя смена", 24f, cream, true))
-        header.addView(label(currentProfile?.employeeName ?: "", 14f, muted))
+        header.addView(label("Личный кабинет", 26f, cream, true))
+        header.addView(label(currentProfile?.employeeName ?: "", 16f, muted))
         header.addView(button("Выйти из аккаунта") {
             getSharedPreferences("alarm_settings", 0).edit().clear().apply()
             currentProfile = null
             renderLogin()
         })
-        val p = panel("Мои магазины")
-        p.addView(label("Выбери магазин, в котором сегодня работаешь, и нажми кнопку открытия смены.", 13f, muted))
-        if (allowed.isEmpty()) {
-            p.addView(label("Тебе пока не назначен магазин. Обратись к руководителю.", 14f, gold))
-            return
-        }
-        val day = LocalDate.now(ZoneId.of("Europe/Moscow"))
-        allowed.forEach { store ->
-            val card = panel()
-            card.addView(label(store.name, 18f, cream, true))
-            val opening = if (day.dayOfWeek.value >= 6) store.openingWeekend else store.openingWeekday
-            card.addView(label("Открытие · " + opening.take(5), 13f, muted))
-            val openButton = button("Проверяю статус…", true) {}
-            openButton.isEnabled = false
-            card.addView(openButton)
-            Thread {
-                try {
-                    val opened = SupabaseApi.hasOpenedStoreToday(this, store.id)
-                    runOnUiThread {
-                        openButton.text = if (opened) "Смена уже открыта" else "Открыть смену"
-                        openButton.isEnabled = !opened
-                        openButton.setOnClickListener {
-                            openButton.isEnabled = false
-                            openButton.text = "Сохраняю…"
-                            Thread {
-                                try {
-                                    val profile = currentProfile ?: throw IllegalStateException("Нужно войти заново")
-                                    SupabaseApi.openStore(this, store.id, profile)
-                                    runOnUiThread { openButton.text = "Смена открыта"; Toast.makeText(this, "Смена открыта. Запись сохранена.", Toast.LENGTH_LONG).show() }
-                                } catch (e: Exception) {
-                                    runOnUiThread { openButton.text = "Открыть смену"; openButton.isEnabled = true; Toast.makeText(this, "Не удалось открыть смену: " + e.message, Toast.LENGTH_LONG).show() }
-                                }
-                            }.start()
+
+        val todayPanel = panel("Сегодня")
+        val todayShifts = calendarShifts.filter { it.date == today.toString() }
+        if (todayShifts.isEmpty()) {
+            todayPanel.addView(label("Сегодня у тебя нет назначенной смены.", 15f, cream, true))
+            val next = calendarShifts.firstOrNull { it.date > today.toString() }
+            if (next != null) {
+                val d = LocalDate.parse(next.date).format(DateTimeFormatter.ofPattern("d MMMM", java.util.Locale("ru")))
+                todayPanel.addView(label("Ближайшая смена: $d · ${next.store}", 14f, gold))
+            } else {
+                todayPanel.addView(label("Ближайших назначений пока нет.", 13f, muted))
+            }
+        } else {
+            todayShifts.forEach { shift ->
+                val date = LocalDate.parse(shift.date)
+                val opening = if (date.dayOfWeek.value >= 6) shift.openingWeekend else shift.openingWeekday
+                todayPanel.addView(label(shift.store, 19f, cream, true))
+                todayPanel.addView(label("Начало смены · ${opening.take(5)}", 14f, muted))
+                val openButton = button("Проверяю статус…", true) {}
+                openButton.isEnabled = false
+                todayPanel.addView(openButton)
+                Thread {
+                    try {
+                        val opened = SupabaseApi.hasOpenedStoreToday(this, shift.storeId)
+                        runOnUiThread {
+                            openButton.text = if (opened || shift.confirmedAt != null) "Смена подтверждена ✓" else "Открыть смену"
+                            openButton.isEnabled = !(opened || shift.confirmedAt != null)
+                            openButton.setOnClickListener {
+                                openButton.isEnabled = false
+                                openButton.text = "Сохраняю…"
+                                Thread {
+                                    try {
+                                        val profile = currentProfile ?: throw IllegalStateException("Нужно войти заново")
+                                        SupabaseApi.openStore(this, shift.storeId, profile)
+                                        runOnUiThread {
+                                            openButton.text = "Смена открыта ✓"
+                                            Toast.makeText(this, "Открытие смены записано.", Toast.LENGTH_LONG).show()
+                                        }
+                                    } catch (e: Exception) {
+                                        runOnUiThread {
+                                            openButton.text = "Открыть смену"
+                                            openButton.isEnabled = true
+                                            Toast.makeText(this, "Не удалось открыть смену: " + e.message, Toast.LENGTH_LONG).show()
+                                        }
+                                    }
+                                }.start()
+                            }
                         }
+                    } catch (e: Exception) {
+                        runOnUiThread { openButton.text = "Ошибка проверки"; openButton.isEnabled = false }
                     }
-                } catch (e: Exception) {
-                    runOnUiThread { openButton.text = "Ошибка проверки"; openButton.isEnabled = false }
-                }
-            }.start()
+                }.start()
+            }
         }
+
+        val calendarPanel = panel("Мой календарь смен")
+        calendarPanel.addView(label("Твои назначения на ближайшие 30 дней. Чужие смены здесь не отображаются.", 13f, muted))
+        val monthGroups = calendarShifts.groupBy { LocalDate.parse(it.date).withDayOfMonth(1) }.toSortedMap()
+        if (monthGroups.isEmpty()) {
+            calendarPanel.addView(label("На ближайшие 30 дней смен пока нет.", 14f, cream))
+        } else {
+            monthGroups.forEach { (month, shifts) ->
+                addEmployeeMonthCalendar(calendarPanel, month, shifts)
+            }
+        }
+        val schedulePanel = panel("Расписание")
+        val upcoming = calendarShifts.sortedBy { it.date }
+        if (upcoming.isEmpty()) {
+            schedulePanel.addView(label("Когда руководитель назначит тебе смену, она появится здесь.", 14f, muted))
+        } else {
+            upcoming.forEach { shift ->
+                val d = LocalDate.parse(shift.date).format(DateTimeFormatter.ofPattern("EEE, d MMMM", java.util.Locale("ru")))
+                val date = LocalDate.parse(shift.date)
+                val opening = if (date.dayOfWeek.value >= 6) shift.openingWeekend else shift.openingWeekday
+                val statusText = when {
+                    shift.manuallyCorrected -> "Исправлено руководителем"
+                    shift.confirmedAt != null -> "Подтверждено ✓"
+                    else -> "Ожидает открытия"
+                }
+                val statusColor = if (shift.confirmedAt != null || shift.manuallyCorrected) Color.rgb(134, 207, 154) else gold
+                schedulePanel.addView(label("$d · ${shift.store}", 15f, cream, true))
+                schedulePanel.addView(label("Начало · ${opening.take(5)}     $statusText", 12f, statusColor))
+            }
+        }
+
+        val statsPanel = panel("Моя статистика")
+        statsPanel.addView(label("За последние 12 месяцев", 13f, muted))
+        val past = statsShifts.filter { it.date < today.toString() }
+        val corrected = past.count { it.manuallyCorrected }
+        val confirmed = past.filter { it.confirmedAt != null || it.manuallyCorrected }
+        val onTime = confirmed.count { shift ->
+            if (shift.manuallyCorrected) false
+            else try { java.time.Instant.parse(shift.confirmedAt).toEpochMilli() <= SupabaseApi.alarmTimeMillis(shift) } catch (_: Exception) { false }
+        }
+        val late = confirmed.count { shift ->
+            if (shift.manuallyCorrected) false
+            else try { java.time.Instant.parse(shift.confirmedAt).toEpochMilli() > SupabaseApi.alarmTimeMillis(shift) } catch (_: Exception) { false }
+        }
+        val missed = past.count { it.confirmedAt == null && !it.manuallyCorrected }
+        statsPanel.addView(label("Всего смен · ${past.size}", 16f, cream, true))
+        statsPanel.addView(label("Открыто в пределах 20 минут · $onTime", 14f, Color.rgb(134, 207, 154)))
+        statsPanel.addView(label("Открыто позже · $late", 14f, gold))
+        statsPanel.addView(label("Пропущено без отметки · $missed", 14f, Color.rgb(220, 125, 110)))
+        statsPanel.addView(label("Исправлено руководителем · $corrected", 14f, muted))
+        statsPanel.addView(label("Будущих смен · ${calendarShifts.count { it.date >= today.toString() }}", 14f, cream))
+        val infoPanel = panel("Полезная информация")
+        infoPanel.addView(label("Если не получается открыть смену, проверь интернет и сразу сообщи руководителю. Не нажимай кнопку повторно, если видишь, что магазин уже открыт.", 13f, muted))
+        infoPanel.addView(label("Вопросы по расписанию и заменам решает руководитель.", 13f, muted))
+    }
+
+    private fun addEmployeeMonthCalendar(parent: LinearLayout, month: LocalDate, shifts: List<SupabaseApi.Shift>) {
+        parent.addView(label(month.format(DateTimeFormatter.ofPattern("LLLL yyyy", java.util.Locale("ru"))).replaceFirstChar { it.uppercase() }, 16f, gold, true))
+        val weekdays = listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")
+        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        weekdays.forEach { name ->
+            head.addView(label(name, 10f, muted, true).apply { gravity = android.view.Gravity.CENTER }, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        parent.addView(head)
+        val offset = month.dayOfWeek.value - 1
+        val days = month.lengthOfMonth()
+        val byDate = shifts.groupBy { LocalDate.parse(it.date).dayOfMonth }
+        var n = 1
+        while (n <= days) {
+            val week = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for (col in 0..6) {
+                val dateNum = n - offset
+                val cell = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = android.view.Gravity.CENTER
+                    setPadding(dp(2), dp(4), dp(2), dp(4))
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(8).toFloat()
+                        setColor(Color.rgb(15, 14, 11))
+                        setStroke(dp(1), Color.rgb(69, 54, 27))
+                    }
+                }
+                if (dateNum in 1..days) {
+                    cell.addView(label(dateNum.toString(), 12f, cream, true))
+                    if (!byDate[dateNum].isNullOrEmpty()) cell.addView(label("●", 8f, Color.rgb(134, 207, 154), true))
+                } else cell.addView(label(" ", 12f, muted))
+                week.addView(cell, LinearLayout.LayoutParams(0, dp(43), 1f).apply { rightMargin = dp(2); bottomMargin = dp(2) })
+                n++
+            }
+            parent.addView(week)
+        }
+        parent.addView(label("● — назначена смена. Подробности смотри в расписании ниже.", 11f, muted))
     }
 
     private fun renderDashboard() {
