@@ -278,7 +278,56 @@ class MainActivity : ComponentActivity() {
             val lp = LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(6); bottomMargin = dp(6) }
             target.addView(b, lp)
         }
+        renderMyStoreOpeningSection()
         renderSection()
+    }
+
+    private fun renderMyStoreOpeningSection() {
+        val profile=currentProfile ?: return
+        val box=panel("Моя смена сегодня")
+        box.addView(label("Если сегодня ты фактически открываешь магазин, отметь это здесь. Отметка будет записана на твоё имя.",13f,muted))
+        box.addView(label("Загружаю доступные магазины…",13f,muted))
+        Thread {
+            try {
+                val allowed=SupabaseApi.loadMyStores(this,profile)
+                runOnUiThread {
+                    box.removeAllViews()
+                    box.addView(label("Моя смена сегодня",20f,cream,true))
+                    box.addView(label("Если сегодня ты фактически открываешь магазин, отметь это здесь. Отметка будет записана на твоё имя.",13f,muted))
+                    if(allowed.isEmpty()) box.addView(label("Тебе пока не назначен магазин. Проверь привязку у руководителя.",13f,gold))
+                    allowed.forEach { store ->
+                        val b=button("Проверяю статус…",true) {}
+                        b.isEnabled=false
+                        box.addView(label(store.name,16f,cream,true))
+                        box.addView(b)
+                        Thread {
+                            try {
+                                val opened=SupabaseApi.hasOpenedStoreToday(this,store.id)
+                                runOnUiThread {
+                                    b.text=if(opened) "Смена уже открыта" else "Открыть смену"
+                                    b.isEnabled=!opened
+                                    b.setOnClickListener {
+                                        b.isEnabled=false;b.text="Сохраняю…"
+                                        Thread {
+                                            try {
+                                                SupabaseApi.openStore(this,store.id,profile)
+                                                runOnUiThread { b.text="Смена открыта ✓";Toast.makeText(this,"Открытие магазина записано на твоё имя.",Toast.LENGTH_LONG).show() }
+                                            } catch(e:Exception) {
+                                                runOnUiThread { b.text="Открыть смену";b.isEnabled=true;Toast.makeText(this,"Не удалось подтвердить открытие: "+e.message,Toast.LENGTH_LONG).show() }
+                                            }
+                                        }.start()
+                                    }
+                                }
+                            } catch(e:Exception) {
+                                runOnUiThread { b.text="Не удалось проверить статус";b.isEnabled=false }
+                            }
+                        }.start()
+                    }
+                }
+            } catch(e:Exception) {
+                runOnUiThread { box.addView(label("Не удалось загрузить магазины: "+e.message,13f,Color.RED)) }
+            }
+        }.start()
     }
 
     private fun renderSection() {
